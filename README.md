@@ -273,3 +273,8 @@ See [Production v17 engineering notes](docs/PRODUCTION-V17.md) for multi-host HT
 ## v18 engineering APIs
 
 See [docs-PRODUCTION-V18.md](./docs-PRODUCTION-V18.md) for cluster discovery, retry/checkpoint execution, heap snapshot analysis, memory-growth detection and WebGPU GEMM tuning. The document also lists the GPU factorization, multi-host deployment and pandas compatibility limitations explicitly.
+
+
+## Release history
+
+Release changelogs are maintained in [`changelogs/`](./changelogs/), with the latest release in [`changelogs/CHANGELOG-v19.md`](./changelogs/CHANGELOG-v19.md).

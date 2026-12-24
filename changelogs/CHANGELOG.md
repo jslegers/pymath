@@ -38,7 +38,7 @@ Notable changes to pymath are documented here.
 ## Unreleased (Docs & CI)
 
 - Restored and fixed YAML syntax in `.github/workflows/ci.yml` for Chromium and Firefox Playwright installation.
-- Expanded `README.md`, `CONTRIBUTING.md`, and `CHANGELOG.md` with cross-browser CI notes and commenting guidelines.
+- Expanded `README.md`, `CONTRIBUTING.md`, and `changelogs/CHANGELOG.md` with cross-browser CI notes and commenting guidelines.
 - Added inline comments and docstrings across core source, worker, script, and Rust files.
 ## Unreleased (Browser Performance)
 
@@ -83,3 +83,10 @@ Notable changes to pymath are documented here.
 ## v0.7.0 / PyMath v17
 
 Focused engineering release: multi-host HTTP partition workers, adaptive partition planning and pull scheduling, memory telemetry, 20,000-case NumPy differential fuzzing, pandas multi-key groupby differential fuzzing, and configurable benchmark regression gates. GPU factorization limitations and hardware-validation requirements are documented in `docs/PRODUCTION-V17.md`.
+
+## v0.9.0 / PyMath v19
+
+- Added quorum-backed cluster membership adapter with replica read/write quorum checks and revision-based merge.
+- Added blocked CPU LU, Householder QR and Cholesky reference kernels for GPU correctness validation.
+- Moved release changelogs into `changelogs/` and updated documentation references.
+- Documented remaining consensus and multi-workgroup GPU requirements explicitly.

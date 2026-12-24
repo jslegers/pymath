@@ -176,3 +176,60 @@ export async function executeFaultTolerantPartitions(partitions, workers, execut
   await Promise.all(Array.from({ length: Math.min(workers.length, partitions.length) }, run));
   return results;
 }
+
+
+/**
+ * Quorum-backed cluster registry over caller-provided durable replicas.
+ * Replica contract: async get(key), set(key,value), delete(key), list(prefix).
+ * This is a storage/availability primitive, not a consensus protocol: callers must
+ * provide linearizable/CAS-capable storage if split-brain prevention is required.
+ */
+export function createQuorumClusterRegistry({ replicas, writeQuorum = null, leaseMs = 15_000, now = () => Date.now(), prefix = 'pymath:cluster:' } = {}) {
+  if (!Array.isArray(replicas) || !replicas.length || replicas.some(r => !['get','set','delete','list'].every(k => typeof r?.[k] === 'function'))) {
+    throw new TypeError('replicas must implement async get, set, delete and list');
+  }
+  const quorum = writeQuorum ?? Math.floor(replicas.length / 2) + 1;
+  if (!Number.isInteger(quorum) || quorum < 1 || quorum > replicas.length) throw new RangeError('writeQuorum must be within replica count');
+  const key = id => `${prefix}${encodeURIComponent(id)}`;
+  const settleQuorum = async calls => {
+    const results = await Promise.allSettled(calls);
+    const good = results.filter(x => x.status === 'fulfilled');
+    if (good.length < quorum) throw new Error(`cluster registry quorum unavailable (${good.length}/${quorum})`);
+    return good.map(x => x.value);
+  };
+  const readAll = async id => {
+    const values = await Promise.allSettled(replicas.map(r => r.get(key(id))));
+    return values.filter(x => x.status === 'fulfilled' && x.value).map(x => x.value);
+  };
+  return Object.freeze({
+    async register(node) {
+      if (!node || typeof node.id !== 'string' || !node.id.trim() || typeof node.endpoint !== 'string' || !/^https?:\/\//.test(node.endpoint)) throw new TypeError('node requires a non-empty id and HTTP(S) endpoint');
+      const prior = await readAll(node.id);
+      const revision = Math.max(0, ...prior.map(x => Number(x.revision) || 0)) + 1;
+      const record = { id: node.id, endpoint: node.endpoint.replace(/\/$/, ''), labels: { ...(node.labels ?? {}) }, revision, updatedAt: now(), expiresAt: now() + leaseMs };
+      await settleQuorum(replicas.map(r => r.set(key(node.id), record)));
+      return Object.freeze(record);
+    },
+    async heartbeat(id) {
+      const prior = await readAll(id);
+      if (!prior.length) return false;
+      const current = prior.sort((a,b) => (b.revision ?? 0) - (a.revision ?? 0))[0];
+      const record = { ...current, revision: (current.revision ?? 0) + 1, updatedAt: now(), expiresAt: now() + leaseMs };
+      await settleQuorum(replicas.map(r => r.set(key(id), record)));
+      return true;
+    },
+    async unregister(id) { await settleQuorum(replicas.map(r => r.delete(key(id)))); return true; },
+    async discover({ labels = null } = {}) {
+      const lists = await Promise.allSettled(replicas.map(r => r.list(prefix)));
+      const good = lists.filter(x => x.status === 'fulfilled');
+      if (good.length < quorum) throw new Error(`cluster registry read quorum unavailable (${good.length}/${quorum})`);
+      const merged = new Map();
+      for (const result of good) for (const record of result.value.flat()) {
+        if (!record || record.expiresAt <= now()) continue;
+        const old = merged.get(record.id);
+        if (!old || (record.revision ?? 0) > (old.revision ?? 0)) merged.set(record.id, record);
+      }
+      return [...merged.values()].filter(n => !labels || Object.entries(labels).every(([k,v]) => n.labels?.[k] === v));
+    }
+  });
+}
