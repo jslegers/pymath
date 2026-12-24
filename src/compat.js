@@ -44,7 +44,7 @@ export function dataframeToNDArray(df, columns = null, { dtype = "float64" } = {
   for (let r = 0; r < n; r++) {
     const row = [];
     for (const c of cols) {
-      const v = df.get(c).get(r);
+      const v = df.get(c).at(r);
       row.push(v === null || v === undefined ? NaN : Number(v));
     }
     rows.push(row);

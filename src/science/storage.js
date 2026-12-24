@@ -133,7 +133,7 @@ export function createSharedColumnView(storage, { offset = 0, length = null, nul
     nullMask: nullMask ? new Uint8Array(nullMask) : null,
     get(i) {
       if (i < 0 || i >= len) throw new RangeError("column index out of range");
-      if (this.nullMask && this.nullMask[offset + i]) return null;
+      if (this.nullMask && this.nullMask[i]) return null;
       const v = storage.data[offset + i];
       return storage.dtype === "bool" ? Boolean(v) : v;
     },
