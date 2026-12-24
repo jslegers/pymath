@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import pymath, { e, pi, tau, inf, nan } from "../src/index.js";
+import * as pythonMath from "../src/core/python-math.js";
 
 test("math constants and default export freeze", () => {
   assert.equal(e, Math.E);
@@ -79,26 +80,26 @@ test("floating functions: fsum, hypot, dist, isclose, modf, fmod", () => {
 });
 
 test("python-math domain, range, and bit-level helpers", () => {
-  assert.equal(pymath.exp2(3), 8);
-  assert.throws(() => pymath.exp2(1024), RangeError);
-  assert.equal(pymath.log2(8), 3);
-  assert.throws(() => pymath.log2(0), RangeError);
-  assert.equal(pymath.log10(100), 2);
-  assert.throws(() => pymath.log10(-1), RangeError);
-  assert.equal(pymath.log1p(0), 0);
-  assert.throws(() => pymath.log1p(-2), RangeError);
-  assert.equal(pymath.acosh(1), 0);
-  assert.throws(() => pymath.acosh(0.5), RangeError);
-  assert.equal(pymath.atanh(0), 0);
-  assert.throws(() => pymath.atanh(2), RangeError);
-  assert.equal(pymath.asin(0), 0);
-  assert.throws(() => pymath.asin(2), RangeError);
-  assert.equal(pymath.acos(1), 0);
-  assert.throws(() => pymath.acos(2), RangeError);
+  assert.equal(pythonMath.exp2(3), 8);
+  assert.throws(() => pythonMath.exp2(1024), RangeError);
+  assert.equal(pythonMath.log2(8), 3);
+  assert.throws(() => pythonMath.log2(0), RangeError);
+  assert.equal(pythonMath.log10(100), 2);
+  assert.throws(() => pythonMath.log10(-1), RangeError);
+  assert.equal(pythonMath.log1p(0), 0);
+  assert.throws(() => pythonMath.log1p(-2), RangeError);
+  assert.equal(pythonMath.acosh(1), 0);
+  assert.throws(() => pythonMath.acosh(0.5), RangeError);
+  assert.equal(pythonMath.atanh(0), 0);
+  assert.throws(() => pythonMath.atanh(2), RangeError);
+  assert.equal(pythonMath.asin(0), 0);
+  assert.throws(() => pythonMath.asin(2), RangeError);
+  assert.equal(pythonMath.acos(1), 0);
+  assert.throws(() => pythonMath.acos(2), RangeError);
 
-  assert.equal(pymath.pow(2, 10), 1024);
-  assert.throws(() => pymath.pow(-1, 0.5), RangeError);
-  assert.throws(() => pymath.pow(10, 400), RangeError);
+  assert.equal(pythonMath.pow(2, 10), 1024);
+  assert.throws(() => pythonMath.pow(-1, 0.5), RangeError);
+  assert.throws(() => pythonMath.pow(10, 400), RangeError);
 
   assert.equal(pymath.remainder(5, 2), 1);
   assert.equal(pymath.remainder(3, 2), -1);

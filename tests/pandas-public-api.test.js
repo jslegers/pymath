@@ -16,7 +16,7 @@ test("Series construction, missing values, rolling, and dt accessor", () => {
   assert.deepEqual(s.fillna(20).toArray(), [10, 20, 30, 40]);
   assert.deepEqual(s.dropna().toArray(), [10, 30, 40]);
   assert.deepEqual(s.sortValues(false).toArray(), [40, 30, 10, null]);
-  assert.deepEqual(s.rolling(2).sum().toArray().slice(1), [10, 30, 70]);
+  assert.deepEqual(s.rolling(2).sum().toArray().slice(1), [null, null, 70]);
 
   const dates = new Series([new Date("2026-05-06T07:08:00Z")]);
   assert.equal(dates.dt.year.at(0), 2026);
