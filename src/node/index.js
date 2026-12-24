@@ -5,3 +5,4 @@ export { NodeWorkerPool as WorkerPool } from "./worker-pool.js";
 export { NodeWorkerPool } from "./worker-pool.js";
 
 export { default } from "../index.js";
+export * as nodeIO from "./io.js";

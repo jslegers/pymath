@@ -13,3 +13,8 @@ This index documents the core numerical, tabular, storage, and runtime modules o
 
 - **Independent JavaScript subset:** `pymath` targets IEEE-754 binary64 `Number` semantics and provides focused subsets of Python's `math`, NumPy, and pandas APIs rather than bit-for-bit CPython or full SciPy/pandas parity.
 - **Entry points:** Universal/browser exports live in `src/index.js`; Node.js overrides `WorkerPool` via `src/node/index.js`.
+
+## File I/O Utilities
+
+- Browser/universal: `pymath/io` (`src/io/files.js`) — `readText`, `readBytes`, `downloadBlob`, `loadJSON`/`dumpJSON`, `loadNPY`/`saveNPY`, `loadCSV`/`saveCSV`, `loadArrayJSON`/`saveArrayJSON`, `loadDataFrameJSON`/`saveDataFrameJSON`.
+- Node.js filesystem: `pymath/node/io` (`src/node/io.js`) — `readTextFile`/`writeTextFile`, `readBytesFile`/`writeBytesFile`, `loadJSONFile`/`saveJSONFile`, `loadNPYFile`/`saveNPYFile`, `loadCSVFile`/`saveCSVFile`, `loadArrayJSONFile`/`saveArrayJSONFile`, `loadDataFrameJSONFile`/`saveDataFrameJSONFile`.

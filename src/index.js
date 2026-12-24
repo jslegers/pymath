@@ -52,3 +52,4 @@ export default Object.freeze(api);
 export { SharedStorage, createSharedColumnView, normalizeDtype, promoteDtypes, DTYPES, DTYPE_BYTES, serializeSharedStorageForTransfer, hydrateSharedStorageFromTransfer, serializeColumnViewForTransfer, hydrateColumnViewFromTransfer } from "./science/storage.js";
 export { apiParity, io, seriesToNDArray, dataframeToNDArray, ndarrayToDataFrame } from "./compat.js";
 export { sharedStorageToNDArray, dataFrameFromSharedColumns, summarizeSharedColumn, dataFrameToSharedColumns } from "./science/table_ops.js";
+export * as files from "./io/files.js";

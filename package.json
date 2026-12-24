@@ -21,7 +21,9 @@
     "./arrow": "./src/science/arrow.js",
     "./storage": "./src/science/storage.js",
     "./compat": "./src/compat.js",
-    "./table-ops": "./src/science/table_ops.js"
+    "./table-ops": "./src/science/table_ops.js",
+    "./io": "./src/io/files.js",
+    "./node/io": "./src/node/io.js"
   },
   "scripts": {
     "test": "node --test",

@@ -53,3 +53,8 @@ Notable changes to pymath are documented here.
 ## Unreleased (Linked Core Feature Docs)
 
 - Added GitHub-linked Markdown reference docs under `docs/` (`CORE-FEATURES.md`, `MATH-API.md`, `NUMPY-API.md`, `PANDAS-API.md`, `STORAGE-AND-RUNTIME.md`) and linked them from `README.md`.
+
+## Unreleased (File I/O Utilities)
+
+- Added Python-style file I/O utilities for browser/universal (`src/io/files.js`, exported as `pymath/io` and `files`) and Node.js (`src/node/io.js`, exported as `pymath/node/io` and `nodeIO`).
+- Added round-trip tests in `tests/io.test.js`.
