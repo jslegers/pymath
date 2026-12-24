@@ -142,7 +142,7 @@ export function gamma(z) {
  * @public
  */
 export function erf(x) {
-  x=n(x); if (Number.isNaN(x)) return NaN; if (x===Infinity) return 1; if (x===-Infinity) return -1;
+  x=n(x); if (Number.isNaN(x)) return NaN; if (x===0) return 0; if (x===Infinity) return 1; if (x===-Infinity) return -1;
   const sign=x<0?-1:1, a=Math.abs(x), t=1/(1+0.3275911*a);
   const y=1-(((((1.061405429*t-1.453152027)*t)+1.421413741)*t-0.284496736)*t+0.254829592)*t*Math.exp(-a*a);
   return sign*y;

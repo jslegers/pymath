@@ -41,7 +41,7 @@ test("NDArray elementwise, broadcasting, reductions, and transforms", () => {
   assert.deepEqual(np.diff([1, 4, 9]).toArray(), [3, 5]);
   assert.deepEqual(np.trace([[1, 2], [3, 4]]), 5);
   assert.deepEqual(np.vstack([[1, 2], [3, 4]]).shape, [2, 2]);
-  assert.deepEqual(np.hstack([[1], [2]]).shape, [1, 2]);
+  assert.deepEqual(np.hstack([[1], [2]]).shape, [2]);
   assert.deepEqual(np.zerosLike([[1, 2]]).toArray(), [[0, 0]]);
   assert.deepEqual(np.onesLike([[1, 2]]).toArray(), [[1, 1]]);
   assert.equal(np.all([1, 2, 3]), true);
