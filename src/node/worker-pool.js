@@ -29,8 +29,11 @@ export class NodeWorkerPool {
   #spawn(url) {
     const worker = new Worker(fileURLToPath(url), {
       type: "module",
-      // Workers cannot inherit --input-type from stdin/eval-based Node sessions.
-      execArgv: process.execArgv.filter((arg) => !arg.startsWith("--input-type"))
+      // Do not inherit the parent's execArgv. Test runners and embedders may
+      // inject process-only or CLI-only flags that Worker rejects (for example
+      // --test, --trace-event-file-pattern, or security/runtime flags).
+      // This worker is a plain .js ES module and needs no inherited flags.
+      execArgv: []
     });
     const record = { worker, alive: true };
     this.workers.push(record);

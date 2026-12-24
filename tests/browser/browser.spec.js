@@ -16,7 +16,10 @@ test("browser entry point exposes scalar and scientific APIs", async ({ page }) 
     };
   });
 
-  expect(result).toEqual({ hypot: 5, matrixDeterminant: 1, hasBrowserWorkerPool: true });
+  expect(result.hypot).toBe(5);
+  // LU elimination uses binary64 arithmetic; allow normal rounding noise.
+  expect(result.matrixDeterminant).toBeCloseTo(1, 12);
+  expect(result.hasBrowserWorkerPool).toBe(true);
 });
 
 test("browser worker pool executes batch operations", async ({ page }) => {
