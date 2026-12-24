@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+echo "Running pymath full unit test suite (pre-push)..."
+npm run check
+npm test
+npm run test:node

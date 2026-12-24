@@ -1,6 +1,6 @@
-#!/bin/sh
-set -eu
-ROOT="$(git rev-parse --show-toplevel)"
-cd "$ROOT"
-node scripts/generate-api-docs.js
-git add docs/MATH-API.md docs/NUMPY-API.md docs/PANDAS-API.md
+#!/usr/bin/env bash
+set -euo pipefail
+
+echo "Running pymath syntax checks and unit tests (pre-commit)..."
+npm run check
+npm test
