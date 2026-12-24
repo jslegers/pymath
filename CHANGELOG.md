@@ -50,3 +50,6 @@ Notable changes to pymath are documented here.
 - Fixed per-column `nullMasks` lookup in `dataFrameFromSharedColumns()` (`src/science/table_ops.js`) so unmasked columns with `offset === 0` keep zero-copy paths active.
 - Forwarded `transferResult` from `WorkerPool.run()` (`src/runtime/worker-pool.js`) to the browser compute worker.
 - Preallocated timing arrays and tightened median selection in `selectBackend()` (`src/runtime/adaptive.js`).
+## Unreleased (Linked Core Feature Docs)
+
+- Added GitHub-linked Markdown reference docs under `docs/` (`CORE-FEATURES.md`, `MATH-API.md`, `NUMPY-API.md`, `PANDAS-API.md`, `STORAGE-AND-RUNTIME.md`) and linked them from `README.md`.
