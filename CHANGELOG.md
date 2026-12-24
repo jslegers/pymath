@@ -21,3 +21,10 @@ Notable changes to pymath are documented here.
 - Renamed the public package and project documentation from `pymath-hybrid` to `pymath`.
 - Added a NumPy-inspired `NDArray` API with Float64Array storage, broadcasting, common elementwise operations, reductions, shape operations, and 2-D matrix multiplication.
 - Added `pymath/numpy` subpath exports and root-level `np` / `numpy` namespaces.
+
+
+## Unreleased
+
+- Expanded the NumPy-inspired array API with variance, product, cumulative sums, differences, clipping, conditional selection, stacking/concatenation, diagonal/trace, quantiles, finite checks, and boolean reductions.
+- Added a lightweight pandas-inspired `Series` and `DataFrame` module with selection, filtering, sorting, descriptive summaries, group-by aggregations, CSV import/export, concatenation, and equi-joins.
+- Added `pymath/pandas` and `pymath/dataframe` package subpath exports and expanded automated tests.

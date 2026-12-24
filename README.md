@@ -43,7 +43,9 @@ Arrays are dense, row-major, `Float64Array`-backed values. The initial API inclu
 - Construction: `array`, `asarray`, `zeros`, `ones`, `full`, `eye`, `arange`, `linspace`
 - Shape operations: `shape`, `ndim`, `size`, `reshape`, `transpose`, `toArray`, `tolist`, `item`
 - Broadcasting and elementwise operations: `add`, `subtract`, `multiply`, `divide`, `power`, `maximum`, `minimum`, `exp`, `log`, `sqrt`, `sin`, `cos`, `tan`, `abs`, `floor`, `ceil`, `round`, `negative`
-- Reductions: `sum`, `mean`, `min`, `max`, `std`
+- Reductions/statistics: `sum`, `prod`, `mean`, `var`, `std`, `min`, `max`, `argmin`, `argmax`, `quantile`, `percentile`, `all`, `any`
+- Array transforms: `concatenate`, `stack`, `vstack`, `hstack`, `diag`, `trace`, `cumsum`, `diff`, `clip`, `where`, `zerosLike`, `onesLike`
+- Finite-value helpers: `isfinite`, `isnan`
 - Linear algebra: 2-D `dot` and `matmul`
 
 Example:
@@ -59,6 +61,28 @@ console.log(np.mean(a, 0).toArray()); // [2.5, 3.5, 4.5]
 ```
 
 This is not yet a full NumPy port: dtype promotion, integer/boolean/string arrays, views/strides, advanced indexing, masked arrays, random, FFT conventions, generalized N-D matmul, einsum, sparse arrays, and the broader NumPy ecosystem are not implemented. `NDArray` currently stores binary64 values only. Use `toArray()` / `tolist()` for plain JavaScript nested arrays and `data` for the underlying typed storage.
+
+## Pandas-inspired tabular data
+
+A small tabular-data module is available as `pandas` or from the `pymath/pandas` subpath. It provides `DataFrame`, `Series`, `readCSV`, `concat`, and `merge`. This is a lightweight JavaScript subset, not a pandas-compatible implementation.
+
+```js
+import { DataFrame, readCSV, merge } from 'pymath/pandas';
+
+const sales = new DataFrame([
+  { region: 'north', revenue: 120 },
+  { region: 'south', revenue: 90 },
+  { region: 'north', revenue: 80 }
+]);
+console.log(sales.get('revenue').mean());
+console.log(sales.groupBy('region').sum().toRecords());
+console.log(sales.sortValues('revenue', false).head(2).toRecords());
+
+const imported = readCSV('name,value\na,10\nb,20');
+console.log(imported.toCSV());
+```
+
+Supported DataFrame operations include column selection (`get`, `select`, `set`, `drop`), row filtering, `head`/`tail`, sorting, `describe`, basic `groupBy().sum()/mean()/agg()`, CSV parsing/serialization, concatenation and equi-joins with `merge`. Series includes mapping, filtering, basic reductions, uniqueness and value counts. Data is held as JavaScript arrays; this layer does not implement pandas' index alignment, nullable extension dtypes, MultiIndex, time series, categorical types, query engine, or full groupby/join semantics.
 
 ## Scalar and scientific functionality
 

@@ -23,3 +23,7 @@ test('NumPy-style factories, elementwise operations and matrix multiplication', 
   assert.deepEqual(matmul([[1, 2], [3, 4]], [[2, 0], [1, 2]]).toArray(), [[4, 4], [10, 8]]);
   assert.equal(np.sqrt(9).item(), 3);
 });
+test('variance and standard deviation handle one-dimensional axis reductions', () => {
+  assert.equal(np.var([1, 2, 3], 0), 2 / 3);
+  assert.ok(Math.abs(np.std([1, 2, 3], 0) - Math.sqrt(2 / 3)) < 1e-12);
+});
