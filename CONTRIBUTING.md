@@ -1,6 +1,6 @@
-# Contributing to pymath-hybrid
+# Contributing to pymath
 
-Thanks for helping improve pymath-hybrid. Contributions should preserve the browser and Node.js entry points and include regression tests for changed behavior.
+Thanks for helping improve pymath. Contributions should preserve the browser and Node.js entry points and include regression tests for changed behavior.
 
 ## Requirements
 
@@ -13,8 +13,8 @@ Thanks for helping improve pymath-hybrid. Contributions should preserve the brow
 ## Set up locally
 
 ```sh
-git clone https://github.com/<owner>/pymath-hybrid.git
-cd pymath-hybrid
+git clone https://github.com/<owner>/pymath.git
+cd pymath
 npm install
 npx playwright install chromium
 ```

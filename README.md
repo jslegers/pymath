@@ -1,39 +1,88 @@
-# pymath-hybrid
+# pymath
 
-A JavaScript numerical toolkit with a Python-`math`-inspired scalar API, scientific helpers, and optional Rust/WebAssembly batch kernels.
+**pymath** is a cross-platform JavaScript numerical library for Node.js and browsers. It combines a Python-`math`-inspired scalar API with scientific utilities, a NumPy-inspired multidimensional array layer, optional worker pools, and an optional Rust/WebAssembly backend.
+
+> `pymath` is an independent JavaScript implementation. It does not embed Python or depend on the Python NumPy package. Its array API is a useful NumPy-inspired subset, not a drop-in implementation of all NumPy features.
 
 ## Requirements
 
-- Node.js 20+ (ES modules); Node.js 24+ is the recommended runtime
-- Python 3 for the CPython API audit and oracle script
-- Rust + `wasm-pack` only if you want to build the optional WASM module
+- Node.js 20+ (Node.js 24+ is the recommended performance target)
+- Modern browser with ES modules, `Float64Array`, and Web Workers
+- Python 3 only for the optional CPython API audit/reference oracle
+- Rust, `wasm32-unknown-unknown`, and `wasm-pack` only to build the optional WASM module
 
-## Quick start
+## Install and quick start
 
 ```sh
-npm test
-npm run check
-npm run check:cpython
-npm run oracle
-npm run bench
+npm install pymath
 ```
 
-Import the default scalar API and named scientific utilities:
-
 ```js
-import math, { Matrix, Complex, integrate, fft } from "pymath-hybrid";
+import math, { Matrix, Complex, integrate, fft, np } from 'pymath';
+
 console.log(math.hypot(3, 4)); // 5
 const A = Matrix.from([[2, 1], [5, 3]]);
 console.log(A.determinant());
+
+const x = np.arange(0, 6).reshape(2, 3);
+console.log(x.toArray());
+console.log(np.add(x, [10, 20, 30]).toArray());
+console.log(np.mean(x, 0).toArray());
 ```
 
-## Included functionality
+The `np` export is a convenient namespace; `numpy` is an alias. You can also import the array API directly:
 
-- Python-inspired `math` names, including constants, floating-point helpers, integer combinatorics, gamma and error functions.
-- `BigInt`-aware factorial, gcd, lcm, integer square root, combinations, permutations, and product helpers (with explicit mixed-type restrictions).
-- Dense `Float64Array` matrices: multiplication, transpose, determinant, and linear solve.
-- Complex arithmetic, adaptive Simpson integration, trapezoidal integration, linear/Hermite interpolation, descriptive statistics, radix-2 FFT/IFFT.
-- Browser worker pool, workload-specific adaptive backend benchmarking, and optional Rust/WASM batch kernels.
+```js
+import { array, zeros, ones, arange, linspace, add, mean, matmul } from 'pymath/numpy';
+```
+
+## NumPy-inspired arrays
+
+Arrays are dense, row-major, `Float64Array`-backed values. The initial API includes:
+
+- Construction: `array`, `asarray`, `zeros`, `ones`, `full`, `eye`, `arange`, `linspace`
+- Shape operations: `shape`, `ndim`, `size`, `reshape`, `transpose`, `toArray`, `tolist`, `item`
+- Broadcasting and elementwise operations: `add`, `subtract`, `multiply`, `divide`, `power`, `maximum`, `minimum`, `exp`, `log`, `sqrt`, `sin`, `cos`, `tan`, `abs`, `floor`, `ceil`, `round`, `negative`
+- Reductions: `sum`, `mean`, `min`, `max`, `std`
+- Linear algebra: 2-D `dot` and `matmul`
+
+Example:
+
+```js
+import np from 'pymath/numpy';
+
+const a = np.array([[1, 2, 3], [4, 5, 6]]);
+const b = np.add(a, [10, 20, 30]); // broadcasting
+console.log(b.toArray());
+console.log(np.sum(a));             // 21
+console.log(np.mean(a, 0).toArray()); // [2.5, 3.5, 4.5]
+```
+
+This is not yet a full NumPy port: dtype promotion, integer/boolean/string arrays, views/strides, advanced indexing, masked arrays, random, FFT conventions, generalized N-D matmul, einsum, sparse arrays, and the broader NumPy ecosystem are not implemented. `NDArray` currently stores binary64 values only. Use `toArray()` / `tolist()` for plain JavaScript nested arrays and `data` for the underlying typed storage.
+
+## Scalar and scientific functionality
+
+- Python-inspired `math` names, constants, floating-point helpers and integer combinatorics.
+- `BigInt`-aware factorial, gcd, lcm, integer square root, combinations, permutations and product helpers (with explicit mixed-type restrictions).
+- Dense `Matrix`, complex arithmetic, adaptive Simpson integration, trapezoidal integration, linear/Hermite interpolation, descriptive statistics and radix-2 FFT/IFFT.
+- Browser worker pool, Node.js `worker_threads` pool, workload-specific adaptive backend benchmarking, and optional Rust/WASM batch kernels.
+
+## Node.js support
+
+Node.js 20 remains supported. Node.js 24+ is the recommended performance target; newer runtime features are used only where available, with compatible behavior retained for Node 20. The package root resolves to the Node entry point in Node.js. The browser entry remains portable and does not import Node built-ins.
+
+```js
+import math, { WorkerPool } from 'pymath';
+// Explicit alternative: import math, { WorkerPool } from 'pymath/node';
+
+const pool = new WorkerPool({ size: 2 });
+try {
+  const norm = await pool.run('hypotBatch', { values: [3, 4] });
+  console.log(norm);
+} finally {
+  await pool.close();
+}
+```
 
 ## Optional WebAssembly backend
 
@@ -43,51 +92,23 @@ Install Rust with the `wasm32-unknown-unknown` target and `wasm-pack`, then run:
 npm run build:wasm
 ```
 
-The JavaScript fallback remains available if the generated module is absent. Rust currently implements numerically scaled batch hypot and polynomial evaluation. The included benchmark compares the same batch-hypot operation for both candidates; it does not claim that WASM is faster. Benchmark on the actual target browser/device and workload before selecting a backend.
+The JavaScript fallback remains available if the generated module is absent. Rust currently implements batch hypot and polynomial evaluation. Benchmark on the actual target device and workload before selecting a backend; WASM is not assumed to be faster.
 
-## Compatibility and numerical limitations
-
-This is not a drop-in, bit-for-bit CPython replacement. JavaScript uses binary64 `Number`; Python integers are arbitrary precision. Integer helpers accept `BigInt` for larger exact values, but their return type is selected based on the inputs. Exception classes/messages and corner-case semantics are not fully identical to CPython. `gamma`/`lgamma` use a Lanczos approximation; `erf`/`erfc` are approximations; the fallback `fma` is not a truly fused operation on runtimes without `Math.fma`. `nextafter`'s optional step count is an extension beyond the basic CPython call. Scientific modules are compact baseline implementations, not replacements for NumPy/SciPy/BLAS/LAPACK. FFT currently requires power-of-two input lengths.
-
-`npm run check:cpython` checks exported *names* against the local Python runtime only. Passing it does not establish semantic or numerical equivalence. Rust/WASM compilation and browser-specific performance must be verified in an environment with the required toolchain; they are not claimed as tested by this archive.
-
-## Node.js support
-
-The package supports Node.js 20+ without browser globals. Node.js 24+ is the recommended runtime for current deployments; the implementation retains a Node 20-compatible code path and does not require Node 24-only APIs. The package root resolves to the Node entry point in Node.js and to the browser entry point in browser-aware bundlers. You can also import the Node entry explicitly:
-
-```js
-import math, { Matrix, WorkerPool } from "pymath-hybrid";
-// or: import math, { Matrix, WorkerPool } from "pymath-hybrid/node";
-
-const pool = new WorkerPool({ size: 2 });
-try {
-  const norm = await pool.run("hypotBatch", { values: [3, 4] });
-  console.log(norm); // 5
-} finally {
-  await pool.close();
-}
-```
-
-The Node worker pool uses `node:worker_threads`, least-loaded task dispatch, and optional transferable objects via the third `run()` options argument (`{ transferList }`). These APIs are supported on Node 20+, while Node 24 is the primary performance target. The browser pool remains exported from the browser entry point. The pool supports `hypotBatch` and `polynomialBatch`, uses structured cloning for task data, rejects tasks assigned to workers that fail, and should be closed when no longer needed. Run its tests with `npm run test:node` (or all tests with `npm test`).
-
-## Browser testing and continuous integration
-
-The project tests browser behavior in a real Chromium instance with Playwright, including module loading and Web Worker execution. Install the development dependency and browser once:
+## Tests, benchmarks and CI
 
 ```sh
 npm install
-npx playwright install chromium
-```
-
-Then run:
-
-```sh
-npm test                 # Node.js unit and worker-thread tests
+npm test                 # Node tests, including Node worker tests and array tests
 npm run test:browser     # Chromium browser and browser-worker tests
-npm run check            # syntax checks
+npm run check            # JavaScript syntax checks
 npm run check:cpython    # exported-name audit against local CPython
 npm run oracle           # print CPython reference values
-npm run ci               # run all of the above in sequence
+npm run bench            # benchmark numerical kernels
+npm run ci               # complete local CI sequence
 ```
 
-GitHub Actions is configured in `.github/workflows/ci.yml`. It runs on every push and pull request. The Node.js job tests Node 20, 22, and 24; the browser job runs on Node 24 and installs Chromium and runs the Playwright suite. A failing check fails the workflow and blocks a green CI result. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and contribution guidance, and [SECURITY.md](SECURITY.md) for vulnerability reporting guidance.
+GitHub Actions runs on every push and pull request. The workflow tests Node.js 20, 22 and 24, and runs Chromium browser tests on Node.js 20 and 24. See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
+
+## Numerical scope and limitations
+
+`pymath` is not a bit-for-bit CPython replacement and the NumPy-inspired layer is not a full NumPy replacement. JavaScript uses binary64 `Number`; Python integers are arbitrary precision. Selected integer helpers accept `BigInt`. Exception classes/messages and some corner-case semantics differ from CPython. `gamma`/`lgamma` and `erf`/`erfc` use approximations; fallback `fma` is not truly fused on runtimes without a native fused operation. The compact scientific modules are baseline implementations, not replacements for NumPy/SciPy/BLAS/LAPACK. FFT currently requires power-of-two input lengths. The CPython audit checks exported names, not numerical equivalence.

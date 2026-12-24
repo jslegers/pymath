@@ -1,6 +1,6 @@
 # Changelog
 
-Notable changes to pymath-hybrid are documented here.
+Notable changes to pymath are documented here.
 
 ## Unreleased
 
@@ -18,3 +18,6 @@ Notable changes to pymath-hybrid are documented here.
 - Added optional transferable-object support to `NodeWorkerPool.run()` to reduce structured-clone overhead for large buffers.
 - Added optional worker resource limits and protected worker protocol fields from payload overrides.
 - Updated CI to exercise Node.js 20, 22, and 24, and to run browser tests on Node.js 20 and 24.
+- Renamed the public package and project documentation from `pymath-hybrid` to `pymath`.
+- Added a NumPy-inspired `NDArray` API with Float64Array storage, broadcasting, common elementwise operations, reductions, shape operations, and 2-D matrix multiplication.
+- Added `pymath/numpy` subpath exports and root-level `np` / `numpy` namespaces.

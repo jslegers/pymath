@@ -3,6 +3,8 @@ import * as floating from "./core/floating.js";
 import { loadWasm, hypotBatch, polynomialBatch } from "./wasm/backend.js";
 import * as pyMath from "./core/python-math.js";
 export { Matrix } from "./science/matrix.js";
+export { NDArray, array, asarray, zeros, ones, full, arange, linspace, eye, add, subtract, multiply, divide, power, maximum, minimum, exp as arrayExp, log as arrayLog, sqrt as arraySqrt, sin as arraySin, cos as arrayCos, tan as arrayTan, abs as arrayAbs, floor as arrayFloor, ceil as arrayCeil, round as arrayRound, negative, sum, mean, std, min, max, dot, matmul, numpy } from "./science/ndarray.js";
+export { default as np } from "./science/ndarray.js";
 export { Complex } from "./science/complex.js";
 export { integrate, trapezoid } from "./science/integration.js";
 export { linear, linearTable, cubicHermite } from "./science/interpolation.js";
