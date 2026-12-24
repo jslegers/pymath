@@ -165,3 +165,47 @@ GitHub Actions runs on every push and pull request. The workflow tests Node.js 2
 ## Numerical scope and limitations
 
 `pymath` is not a bit-for-bit CPython replacement and the NumPy-inspired layer is not a full NumPy replacement. JavaScript uses binary64 `Number`; Python integers are arbitrary precision. Selected integer helpers accept `BigInt`. Exception classes/messages and some corner-case semantics differ from CPython. `gamma`/`lgamma` and `erf`/`erfc` use approximations; fallback `fma` is not truly fused on runtimes without a native fused operation. The compact scientific modules are baseline implementations, not replacements for NumPy/SciPy/BLAS/LAPACK. BLAS acceleration requires an application-supplied adapter; no BLAS dependency is bundled. The pure-JavaScript matrix kernel is the default. FFT currently requires power-of-two input lengths. The CPython audit checks exported names, not numerical equivalence.
+
+## SharedStorage Transfer & Null-Mask Examples
+
+### Transferring `SharedStorage` and Column Views to a Worker
+
+```js
+import {
+  SharedStorage,
+  createSharedColumnView,
+  serializeSharedStorageForTransfer,
+  hydrateSharedStorageFromTransfer,
+  serializeColumnViewForTransfer,
+  hydrateColumnViewFromTransfer,
+} from "pymath";
+
+const storage = SharedStorage.fromValues([10, 20, 30, 40], "float64");
+const { payload, transferList } = serializeSharedStorageForTransfer(storage);
+worker.postMessage({ type: "compute", storage: payload }, transferList);
+
+// Inside worker:
+const hydrated = hydrateSharedStorageFromTransfer(event.data.storage);
+
+// Column view with null mask:
+const view = createSharedColumnView(storage, { offset: 1, length: 3, nullMask: [0, 1, 0] });
+const viewTransfer = serializeColumnViewForTransfer(view);
+const hydratedView = hydrateColumnViewFromTransfer(viewTransfer.payload);
+```
+
+### DataFrame `mean()` and `dropna()` with `nullMasks`
+
+```js
+import { DataFrame, dataFrameFromSharedColumns, SharedStorage } from "pymath";
+
+const df = dataFrameFromSharedColumns(
+  {
+    a: SharedStorage.fromValues([10, 20, 30], "float64"),
+    b: SharedStorage.fromValues([1, 2, 3], "float64"),
+  },
+  { nullMasks: { b: [0, 1, 0] } }
+);
+
+console.log(df.mean()); // { a: 20, b: 2 }
+console.log(df.dropna().toRecords()); // [{ a: 10, b: 1 }, { a: 30, b: 3 }]
+```

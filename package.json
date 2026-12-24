@@ -20,7 +20,8 @@
     "./performance": "./src/science/performance.js",
     "./arrow": "./src/science/arrow.js",
     "./storage": "./src/science/storage.js",
-    "./compat": "./src/compat.js"
+    "./compat": "./src/compat.js",
+    "./table-ops": "./src/science/table_ops.js"
   },
   "scripts": {
     "test": "node --test",

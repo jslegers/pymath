@@ -144,3 +144,70 @@ export function createSharedColumnView(storage, { offset = 0, length = null, nul
     },
   };
 }
+
+export function serializeSharedStorageForTransfer(storage, { transfer = true } = {}) {
+  if (!(storage instanceof SharedStorage)) {
+    throw new TypeError("expected SharedStorage instance");
+  }
+  const isShared = typeof SharedArrayBuffer !== "undefined" && storage.buffer instanceof SharedArrayBuffer;
+  const payload = {
+    __pymathSharedStorage: true,
+    dtype: storage.dtype,
+    length: storage.length,
+    byteOffset: storage.byteOffset ?? 0,
+    shared: isShared,
+    buffer: storage.buffer,
+  };
+  const transferList = !isShared && transfer && storage.buffer instanceof ArrayBuffer ? [storage.buffer] : [];
+  return { payload, transferList };
+}
+
+export function hydrateSharedStorageFromTransfer(payload) {
+  if (!payload || typeof payload !== "object") {
+    throw new TypeError("invalid SharedStorage transfer payload");
+  }
+  return new SharedStorage({
+    dtype: payload.dtype ?? "float64",
+    length: payload.length ?? 0,
+    buffer: payload.buffer ?? null,
+    byteOffset: payload.byteOffset ?? 0,
+    shared: Boolean(payload.shared),
+  });
+}
+
+export function serializeColumnViewForTransfer(view, { transfer = true } = {}) {
+  if (!view || !view.storage) {
+    throw new TypeError("expected column view with backing SharedStorage");
+  }
+  const { payload, transferList } = serializeSharedStorageForTransfer(view.storage, { transfer });
+  const nullMask = view.nullMask ? new Uint8Array(view.nullMask) : null;
+  if (nullMask && transfer && nullMask.buffer instanceof ArrayBuffer) {
+    transferList.push(nullMask.buffer);
+  }
+  return {
+    payload: {
+      __pymathColumnView: true,
+      storage: payload,
+      offset: view.offset ?? 0,
+      length: view.length ?? 0,
+      nullMaskBuffer: nullMask ? nullMask.buffer : null,
+      nullMaskLength: nullMask ? nullMask.length : 0,
+    },
+    transferList,
+  };
+}
+
+export function hydrateColumnViewFromTransfer(payload) {
+  if (!payload || typeof payload !== "object") {
+    throw new TypeError("invalid column view transfer payload");
+  }
+  const storage = hydrateSharedStorageFromTransfer(payload.storage);
+  const nullMask = payload.nullMaskBuffer
+    ? new Uint8Array(payload.nullMaskBuffer, 0, payload.nullMaskLength ?? 0)
+    : null;
+  return createSharedColumnView(storage, {
+    offset: payload.offset ?? 0,
+    length: payload.length ?? storage.length,
+    nullMask,
+  });
+}
