@@ -37,6 +37,20 @@ export async function multiDeviceMap(chunks, devices, execute, { concurrencyPerD
 }
 
 const encodeKey = values => JSON.stringify(values.map(v => v instanceof Date ? { $date: v.toISOString() } : v));
+function stableValue(value) {
+  if (value === undefined) return { $undefined: true };
+  if (typeof value === 'number' && !Number.isFinite(value)) return { $number: String(value) };
+  if (typeof value === 'bigint') return { $bigint: String(value) };
+  if (value instanceof Date) return { $date: value.toISOString() };
+  if (ArrayBuffer.isView(value)) return { $typed: value.constructor.name, values: Array.from(value) };
+  if (Array.isArray(value)) return value.map(stableValue);
+  if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value).sort().map(k => [k, stableValue(value[k])]));
+  return value;
+}
+function fingerprint(value) {
+  const text = JSON.stringify(stableValue(value));
+  return hash(text).toString(16).padStart(8, '0') + ':' + text.length;
+}
 function hash(text) { let h = 2166136261; for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
 
 /** Hash shuffle through an explicit transport. `exchange` must route each destination partition to its owner. */
@@ -46,7 +60,7 @@ export async function distributedShuffle(rows, keys, { partitions, transport, ch
   const buckets = Array.from({ length: partitions }, () => []);
   for (const row of rows) buckets[hash(encodeKey(keys.map(k => row[k])) ) % partitions].push(row);
   const output = await Promise.all(buckets.map(async (bucket, partition) => {
-    const checkpointKey = `${jobId}:partition:${partition}`;
+    const checkpointKey = `${jobId}:${fingerprint({ rows: bucket, keys, partitions })}:partition:${partition}`;
     const cached = await checkpoint?.get?.(checkpointKey);
     if (cached != null) return cached;
     const received = await transport.exchange({ partition, partitions, rows: bucket, keys });
@@ -75,6 +89,61 @@ export async function runCheckpointedTasks(tasks, execute, { store, jobId = 'pym
   }));
 }
 
+/**
+ * Execute a partition plan with bounded concurrency, retries and persistent checkpoints.
+ * The task key includes a stable input fingerprint, preventing stale results from being
+ * reused when a job id is accidentally recycled for different input.
+ */
+export async function executeDistributedPartitions(partitions, execute, {
+  store, jobId = 'pymath-partitioned-job', retries = 2, concurrency = 4,
+  fallback = null, onEvent = null, signal = null
+} = {}) {
+  if (!Array.isArray(partitions) || typeof execute !== 'function') throw new TypeError('partitions and execute are required');
+  if (!Number.isInteger(concurrency) || concurrency < 1) throw new RangeError('concurrency must be positive');
+  if (!Number.isInteger(retries) || retries < 0) throw new RangeError('retries must be non-negative');
+  const results = new Array(partitions.length);
+  let cursor = 0;
+  const run = async () => {
+    while (true) {
+      if (signal?.aborted) throw signal.reason ?? new Error('distributed execution aborted');
+      const index = cursor++;
+      if (index >= partitions.length) return;
+      const partition = partitions[index];
+      const key = `${jobId}:${fingerprint(partition)}:${index}`;
+      const cached = await store?.get?.(key);
+      if (cached !== null && cached !== undefined) {
+        results[index] = cached;
+        onEvent?.({ type: 'checkpoint-hit', index, key });
+        continue;
+      }
+      let lastError;
+      for (let attempt = 0; attempt <= retries; attempt++) {
+        if (signal?.aborted) throw signal.reason ?? new Error('distributed execution aborted');
+        try {
+          onEvent?.({ type: 'attempt', index, attempt });
+          const value = await execute(partition, index, attempt);
+          await store?.put?.(key, value);
+          results[index] = value;
+          onEvent?.({ type: 'completed', index, attempt });
+          lastError = null;
+          break;
+        } catch (error) {
+          lastError = error;
+          onEvent?.({ type: 'retry', index, attempt, error });
+        }
+      }
+      if (lastError) {
+        if (typeof fallback !== 'function') throw lastError;
+        results[index] = await fallback(partition, index, lastError);
+        await store?.put?.(key, results[index]);
+        onEvent?.({ type: 'fallback', index });
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, partitions.length || 1) }, run));
+  return results;
+}
+
 /** In-memory checkpoint store for tests and ephemeral jobs. */
 export function createMemoryCheckpointStore() {
   const values = new Map();
@@ -90,7 +159,23 @@ export async function createFileCheckpointStore(directory) {
   const fileFor = key => path.join(directory, `${encodeURIComponent(key)}.json`);
   return Object.freeze({
     async get(key) { try { return JSON.parse(await fs.readFile(fileFor(key), 'utf8')); } catch (error) { if (error.code === 'ENOENT') return null; throw error; } },
-    async put(key, value) { const target = fileFor(key), temp = `${target}.${process.pid}.${Math.random().toString(16).slice(2)}.tmp`; await fs.writeFile(temp, JSON.stringify(value)); await fs.rename(temp, target); },
+    async put(key, value) {
+      const target = fileFor(key), temp = `${target}.${process.pid}.${Math.random().toString(16).slice(2)}.tmp`;
+      const payload = JSON.stringify(value);
+      let handle;
+      try {
+        handle = await fs.open(temp, 'wx');
+        await handle.writeFile(payload, 'utf8');
+        await handle.sync();
+        await handle.close(); handle = null;
+        await fs.rename(temp, target);
+        try { const dir = await fs.open(directory, 'r'); await dir.sync(); await dir.close(); } catch { /* directory fsync is not supported on every platform */ }
+      } catch (error) {
+        await handle?.close().catch(() => {});
+        await fs.rm(temp, { force: true }).catch(() => {});
+        throw error;
+      }
+    },
     async delete(key) { await fs.rm(fileFor(key), { force: true }); }
   });
 }

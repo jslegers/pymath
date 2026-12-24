@@ -1,6 +1,6 @@
 {
   "name": "pymath",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": false,
   "type": "module",
   "description": "A cross-platform JavaScript numerical toolkit with browser and Node.js worker support and an optional Rust/WebAssembly backend.",
@@ -50,7 +50,8 @@
     "bench:python": "python benchmarks/compare.py",
     "test:differential": "node scripts/differential-check.js",
     "test:differential:fuzz": "node scripts/differential-fuzz.js",
-    "bench:production": "python benchmarks/production-compare.py"
+    "bench:production": "python benchmarks/production-compare.py",
+    "test:v16": "node --test tests/v16-production.test.js"
   },
   "devDependencies": {
     "@playwright/test": "^1.55.0"

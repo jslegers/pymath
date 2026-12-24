@@ -13,18 +13,18 @@ struct Params { m:u32, k:u32, n:u32, _pad:u32 };
 @group(0) @binding(1) var<storage, read> B: array<f32>;
 @group(0) @binding(2) var<storage, read_write> C: array<f32>;
 @group(0) @binding(3) var<uniform> p: Params;
-var<workgroup> tileA: array<array<f32,8>,8>;
-var<workgroup> tileB: array<array<f32,8>,8>;
-@compute @workgroup_size(8,8)
+var<workgroup> tileA: array<array<f32,16>,16>;
+var<workgroup> tileB: array<array<f32,16>,16>;
+@compute @workgroup_size(16,16)
 fn main(@builtin(global_invocation_id) gid:vec3<u32>, @builtin(local_invocation_id) lid:vec3<u32>) {
  let row=gid.y; let col=gid.x; let lr=lid.y; let lc=lid.x;
  var acc=0.0;
- for(var base=0u;base<p.k;base=base+8u){
+ for(var base=0u;base<p.k;base=base+16u){
   let ak=base+lc;let bk=base+lr;
   if(row<p.m && ak<p.k){tileA[lr][lc]=A[row*p.k+ak];}else{tileA[lr][lc]=0.0;}
   if(bk<p.k && col<p.n){tileB[lr][lc]=B[bk*p.n+col];}else{tileB[lr][lc]=0.0;}
   workgroupBarrier();
-  for(var t=0u;t<8u;t=t+1u){acc+=tileA[lr][t]*tileB[t][lc];}
+  for(var t=0u;t<16u;t=t+1u){acc+=tileA[lr][t]*tileB[t][lc];}
   workgroupBarrier();
  }
  if(row<p.m && col<p.n){C[row*p.n+col]=acc;}
@@ -48,7 +48,7 @@ export async function webgpuMatmul(a, b, m, k, n, { device: suppliedDevice = nul
     const module=device.createShaderModule({code:WGSL});
     const pipeline=device.createComputePipeline({layout:'auto',compute:{module,entryPoint:'main'}});
     const bind=device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:A}},{binding:1,resource:{buffer:B}},{binding:2,resource:{buffer:C}},{binding:3,resource:{buffer:U}}]});
-    const encoder=device.createCommandEncoder(); const pass=encoder.beginComputePass(); pass.setPipeline(pipeline); pass.setBindGroup(0,bind); pass.dispatchWorkgroups(Math.ceil(n/8),Math.ceil(m/8)); pass.end(); encoder.copyBufferToBuffer(C,0,R,0,Math.max(4,m*n*4)); device.queue.submit([encoder.finish()]);
+    const encoder=device.createCommandEncoder(); const pass=encoder.beginComputePass(); pass.setPipeline(pipeline); pass.setBindGroup(0,bind); pass.dispatchWorkgroups(Math.ceil(n/16),Math.ceil(m/16)); pass.end(); encoder.copyBufferToBuffer(C,0,R,0,Math.max(4,m*n*4)); device.queue.submit([encoder.finish()]);
     await R.mapAsync(GPUMapMode.READ); const result=Float32Array.from(new Float32Array(R.getMappedRange()).slice(0,m*n)); R.unmap(); return result;
   } finally { for(const buffer of [A,B,C,U,R]) buffer.destroy(); if(owned) owned.destroy(); }
 }
