@@ -37,7 +37,9 @@
     "test:browser:all": "playwright test --project=chromium --project=firefox --project=edge",
     "test:browser:firefox": "playwright test --project=firefox",
     "test:browser:edge": "playwright test --project=edge",
-    "ci": "npm test && npm run test:browser && npm run check && npm run check:cpython && npm run oracle"
+    "ci": "npm test && npm run test:browser && npm run check && npm run check:cpython && npm run oracle",
+    "docs:api": "node scripts/generate-api-docs.js",
+    "prepare": "node scripts/install-git-hooks.js"
   },
   "devDependencies": {
     "@playwright/test": "^1.55.0"

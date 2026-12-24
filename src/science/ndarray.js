@@ -5,7 +5,7 @@ const DTYPES = Object.freeze({float64:Float64Array,float32:Float32Array,int32:In
 const DTYPE_NAMES = new Map(Object.entries(DTYPES).map(([k,v])=>[v,k]));
 const dtypeCtor = dtype => { if(typeof dtype==='function' && DTYPE_NAMES.has(dtype)) return dtype; const C=DTYPES[String(dtype??'float64').toLowerCase()]; if(!C) throw new TypeError(`unsupported dtype: ${dtype}`); return C; };
 const shapeOf = v => { if(!Array.isArray(v)&&!ArrayBuffer.isView(v))return []; if(!v.length)return [0];const c=shapeOf(v[0]);for(let i=1;i<v.length;i++){const s=shapeOf(v[i]);if(s.length!==c.length||s.some((x,j)=>x!==c[j]))throw new RangeError('array must be rectangular');}return [v.length,...c]; };
-const flatten=(v,o=[])=>{if(Array.isArray(v)||ArrayBuffer.isView(v))for(const x of v)flatten(x,o);else o.push(v);return o;};
+const flattenValues=(v,o=[])=>{if(Array.isArray(v)||ArrayBuffer.isView(v))for(const x of v)flattenValues(x,o);else o.push(v);return o;};
 const stridesOf=s=>s.map((_,i)=>product(s.slice(i+1)));
 const coords=(i,s)=>{const st=stridesOf(s),c=[];for(let d=0;d<s.length;d++)c[d]=Math.floor(i/st[d])%s[d];return c;};
 const flatIndex=(c,s)=>c.reduce((n,x,i)=>n+x*stridesOf(s)[i],0);
@@ -17,9 +17,13 @@ const isSlice=x=>x&&typeof x==='object'&&!Array.isArray(x)&&!(x instanceof Date)
 function sliceIndices(n,s={}){let step=s.step??1;if(!Number.isInteger(step)||step===0)throw new RangeError('slice step cannot be zero');let start=s.start??(step>0?0:n-1),stop=s.stop??(step>0?n:-1);if(start<0)start+=n;if(stop<0&&s.stop!==undefined)stop+=n;if(step>0){start=Math.max(0,Math.min(n,start));stop=Math.max(0,Math.min(n,stop));}else{start=Math.max(-1,Math.min(n-1,start));stop=Math.max(-1,Math.min(n-1,stop));}const a=[];if(step>0)for(let i=start;i<stop;i+=step)a.push(i);else for(let i=start;i>stop;i+=step)a.push(i);return a;}
 const isSharedStorage = v => v && typeof v === 'object' && v.data && ArrayBuffer.isView(v.data) && typeof v.dtype === 'string';
 const hasNullMask = m => { if (!m) return false; if (Array.isArray(m)) return m.some(Boolean); if (ArrayBuffer.isView(m)) { for (let i = 0; i < m.length; i++) if (m[i]) return true; return false; } return Boolean(m); };
+/**
+ * N-dimensional typed-array container with shape-aware operations.
+ * @public
+ */
 export class NDArray {
  constructor(data,shape,options={}){const shared=isSharedStorage(data)?data:null;const nullMask=options.nullMask??shared?.nullMask??null;const rawData=shared?shared.data:data;const C=dtypeCtor(options.dtype??shared?.dtype??(ArrayBuffer.isView(rawData)?DTYPE_NAMES.get(rawData.constructor):'float64'));const values=(shared&&!hasNullMask(nullMask)&&rawData instanceof C)?rawData:(rawData instanceof C?rawData:C.from(rawData??[]));this.data=values;this.storage=shared&&!hasNullMask(nullMask)?shared:null;this.shape=Object.freeze([...shape]);this.ndim=shape.length;this.size=product(shape);this.dtype=DTYPE_NAMES.get(C);this.strides=Object.freeze([...(options.strides??stridesOf(shape))]);this.offset=options.offset??(this.storage?.offset??0);this.isView=!!options.isView;if(shape.some(x=>!Number.isInteger(x)||x<0)||this.strides.length!==shape.length)throw new RangeError('invalid shape/strides');if(this.size){let lo=this.offset,hi=this.offset;for(let i=0;i<shape.length;i++){const d=(shape[i]-1)*this.strides[i];if(d<0)lo+=d;else hi+=d;}if(lo<0||hi>=values.length)throw new RangeError('view exceeds backing storage');}}
- static array(v,options={}){return new NDArray(flatten(v),shapeOf(v),options);} static from(v,shape,options={}){return new NDArray(flatten(v),shape??[v.length],options);}
+ static array(v,options={}){return new NDArray(flattenValues(v),shapeOf(v),options);} static from(v,shape,options={}){return new NDArray(flattenValues(v),shape??[v.length],options);}
  static zeros(s,dtype='float64'){s=dims(s);const C=dtypeCtor(dtype);return new NDArray(new C(product(s)),s,{dtype});} static ones(s,dtype='float64'){const a=NDArray.zeros(s,dtype);a.data.fill(1);return a;} static full(s,v,dtype='float64'){const a=NDArray.zeros(s,dtype);a.data.fill(v);return a;}
  static arange(start,stop,step=1,dtype='float64'){if(stop===undefined){stop=start;start=0;}if(!Number.isFinite(step)||!step)throw new RangeError('step must be finite and non-zero');const n=Math.max(0,Math.ceil((stop-start)/step));return new NDArray(Float64Array.from({length:n},(_,i)=>start+i*step),[n],{dtype});}
  static linspace(a,b,n=50,endpoint=true){if(!Number.isInteger(n)||n<0)throw new RangeError('invalid num');const den=endpoint?Math.max(1,n-1):Math.max(1,n);return new NDArray(Float64Array.from({length:n},(_,i)=>n===1?a:a+(b-a)*i/den),[n]);}
@@ -43,37 +47,125 @@ export class NDArray {
  toNpy(){return encodeNPY(this);} static fromNpy(buffer){return decodeNPY(buffer);}
 }
 function reduce(a,axis,fn,initial,avg=false){const ax=normAxis(axis,a.ndim);if(ax===null){let v=initial;for(let i=0;i<a.size;i++)v=fn(v,a._valueAtFlat(i));return avg?v/a.size:v;}const s=a.shape.filter((_,i)=>i!==ax),out=new Float64Array(product(s));out.fill(initial);for(let i=0;i<a.size;i++){const c=coords(i,a.shape),j=(c.splice(ax,1),s.length?flatIndex(c,s):0);out[j]=fn(out[j],a._valueAtFlat(i));}if(avg)for(let i=0;i<out.length;i++)out[i]/=a.shape[ax];return s.length?new NDArray(out,s):out[0];}
+/**
+ * Public NumPy API: asarray.
+ * @public
+ */
 export function asarray(x,dtype){return x instanceof NDArray?(dtype?x.astype(dtype):x):NDArray.array(x,{dtype});}
 function binary(a,b,fn){a=asarray(a);b=asarray(b);const s=bshape(a.shape,b.shape),o=new Float64Array(product(s));const padA=s.length-a.ndim,padB=s.length-b.ndim;for(let i=0;i<o.length;i++){const c=coords(i,s);let ia=a.offset,ib=b.offset;for(let d=0;d<s.length;d++){if(d>=padA&&a.shape[d-padA]!==1)ia+=c[d]*a.strides[d-padA];if(d>=padB&&b.shape[d-padB]!==1)ib+=c[d]*b.strides[d-padB];}o[i]=fn(a.data[ia],b.data[ib]);}return new NDArray(o,s);}
 const unary=fn=>x=>asarray(x).map(fn);
+/**
+ * Public NumPy exports: add, subtract, multiply, divide, power, maximum, minimum.
+ * @public
+ */
 export const add=(a,b)=>binary(a,b,(x,y)=>x+y),subtract=(a,b)=>binary(a,b,(x,y)=>x-y),multiply=(a,b)=>binary(a,b,(x,y)=>x*y),divide=(a,b)=>binary(a,b,(x,y)=>x/y),power=(a,b)=>binary(a,b,Math.pow),maximum=(a,b)=>binary(a,b,Math.max),minimum=(a,b)=>binary(a,b,Math.min);
+/**
+ * Public NumPy exports: exp, log, sqrt, sin, cos, tan, abs, floor, ceil, round, negative, x.
+ * @public
+ */
 export const exp=unary(Math.exp),log=unary(Math.log),sqrt=unary(Math.sqrt),sin=unary(Math.sin),cos=unary(Math.cos),tan=unary(Math.tan),abs=unary(Math.abs),floor=unary(Math.floor),ceil=unary(Math.ceil),round=unary(Math.round),negative=unary(x=>-x);
+/**
+ * Public NumPy exports: sum, mean, std, min, max.
+ * @public
+ */
 export const sum=(x,a)=>asarray(x).sum(a),mean=(x,a)=>asarray(x).mean(a),std=(x,a,d)=>asarray(x).std(a,d),min=(x,a)=>asarray(x).min(a),max=(x,a)=>asarray(x).max(a);
+/**
+ * Public NumPy exports: array, zeros, ones, full, arange, linspace, eye.
+ * @public
+ */
 export const array=(x,o)=>NDArray.array(x,o),zeros=(s,d)=>NDArray.zeros(s,d),ones=(s,d)=>NDArray.ones(s,d),full=(s,v,d)=>NDArray.full(s,v,d),arange=(...a)=>NDArray.arange(...a),linspace=(...a)=>NDArray.linspace(...a),eye=(...a)=>NDArray.eye(...a);
+/**
+ * Public NumPy exports: var_, ddof, a, m, axis, s, i, ax, sh, o, i, c, j, mv, i.
+ * @public
+ */
 export const var_=(x,axis,ddof=0)=>{const a=asarray(x),m=a.mean(axis);if(axis==null){let s=0;for(let i=0;i<a.size;i++)s+=(a._valueAtFlat(i)-m)**2;return s/(a.size-ddof);}const ax=normAxis(axis,a.ndim),sh=a.shape.filter((_,i)=>i!==ax),o=new Float64Array(product(sh));for(let i=0;i<a.size;i++){const c=coords(i,a.shape),j=(c.splice(ax,1),sh.length?flatIndex(c,sh):0),mv=sh.length?m._valueAtFlat(j):m;o[j]+=(a._valueAtFlat(i)-mv)**2;}for(let i=0;i<o.length;i++)o[i]/=a.shape[ax]-ddof;return sh.length?new NDArray(o,sh):o[0];};
+/**
+ * Public NumPy exports: prod, x, a, p, i.
+ * @public
+ */
 export const prod=x=>{const a=asarray(x);let p=1;for(let i=0;i<a.size;i++)p*=a._valueAtFlat(i);return p;};
+/**
+ * Public NumPy exports: cumsum, x, a, o, s, i.
+ * @public
+ */
 export const cumsum=x=>{const a=asarray(x),o=new Float64Array(a.size);let s=0;for(let i=0;i<a.size;i++)o[i]=s+=a._valueAtFlat(i);return new NDArray(o,[a.size]);};
+/**
+ * Public NumPy exports: diff, n, a, k, o, i, a.
+ * @public
+ */
 export const diff=(x,n=1)=>{let a=asarray(x);if(a.ndim!==1)throw new RangeError('diff currently supports 1-D');for(let k=0;k<n;k++){const o=new Float64Array(Math.max(0,a.size-1));for(let i=0;i<o.length;i++)o[i]=a.get(i+1)-a.get(i);a=new NDArray(o,[o.length]);}return a;};
+/**
+ * Public NumPy exports: clip, v.
+ * @public
+ */
 export const clip=(x,l,h)=>asarray(x).map(v=>Math.min(h,Math.max(l,v)));
+/**
+ * Public NumPy exports: where, cc, a, b, s, o, at, pad, k, d, i, co.
+ * @public
+ */
 export const where=(c,x,y)=>{const cc=asarray(c),a=asarray(x),b=asarray(y),s=bshape(bshape(cc.shape,a.shape),b.shape),o=new Float64Array(product(s));const at=(v,co)=>{const pad=s.length-v.ndim;let k=v.offset;for(let d=0;d<v.ndim;d++)if(v.shape[d]!==1)k+=co[d+pad]*v.strides[d];return v.data[k];};for(let i=0;i<o.length;i++){const co=coords(i,s);o[i]=at(at(cc,co)?a:b,co);}return new NDArray(o,s);};
+/**
+ * Public NumPy exports: zerosLike, x, onesLike, x, isfinite, isnan, all, x, a, i, any, x, a, i.
+ * @public
+ */
 export const zerosLike=x=>zeros(asarray(x).shape,asarray(x).dtype),onesLike=x=>ones(asarray(x).shape,asarray(x).dtype),isfinite=unary(Number.isFinite),isnan=unary(Number.isNaN),all=x=>{const a=asarray(x);for(let i=0;i<a.size;i++)if(!a._valueAtFlat(i))return false;return true;},any=x=>{const a=asarray(x);for(let i=0;i<a.size;i++)if(a._valueAtFlat(i))return true;return false;};
+/**
+ * Public NumPy exports: argmax, x, a, k, i, k, argmin, x, a, k, i, k.
+ * @public
+ */
 export const argmax=x=>{const a=asarray(x);let k=-1;for(let i=0;i<a.size;i++)if(k<0||a._valueAtFlat(i)>a._valueAtFlat(k))k=i;return k;},argmin=x=>{const a=asarray(x);let k=-1;for(let i=0;i<a.size;i++)if(k<0||a._valueAtFlat(i)<a._valueAtFlat(k))k=i;return k;};
+/**
+ * Public NumPy exports: quantile, a, p, i, f, percentile.
+ * @public
+ */
 export const quantile=(x,q)=>{const a=Array.from(asarray(x).data).sort((u,v)=>u-v);if(q<0||q>1)throw new RangeError('q must be in [0,1]');if(!a.length)return NaN;const p=(a.length-1)*q,i=Math.floor(p),f=p-i;return a[i]*(1-f)+a[Math.min(i+1,a.length-1)]*f;},percentile=(x,q)=>quantile(x,q/100);
+/**
+ * Public NumPy API: concatenate.
+ * @public
+ */
 export function concatenate(arrays,axis=0){const xs=arrays.map(asarray);if(!xs.length)throw new TypeError('need arrays');const r=xs[0].ndim,ax=normAxis(axis,r),s=[...xs[0].shape];s[ax]=0;for(const a of xs){if(a.ndim!==r||a.shape.some((v,i)=>i!==ax&&v!==xs[0].shape[i]))throw new RangeError('shape mismatch');s[ax]+=a.shape[ax];}const o=new Float64Array(product(s));let off=0;const inner=product(s.slice(ax+1)),outer=product(s.slice(0,ax));for(const a of xs){for(let z=0;z<outer;z++)for(let j=0;j<a.shape[ax]*inner;j++){const c=[...Array(r).keys()].map(d=>0);let q=z;for(let d=ax-1;d>=0;d--){c[d]=q%s[d];q=Math.floor(q/s[d]);}c[ax]=Math.floor(j/inner);let t=j%inner;for(let d=r-1;d>ax;d--){c[d]=t%s[d];t=Math.floor(t/s[d]);}o[flatIndex(c.map((v,d)=>d===ax?v+off:v),s)]=a.get(...c);}off+=a.shape[ax];}return new NDArray(o,s);}
+/**
+ * Public NumPy exports: stack, axis, a, x, r, ax, x, s, o, i, c, j, co.
+ * @public
+ */
 export const stack=(xs,axis=0)=>{const a=xs.map(x=>asarray(x)),r=a[0].ndim,ax=axis<0?axis+r+1:axis;if(a.some(x=>x.shape.some((v,i)=>v!==a[0].shape[i])))throw new RangeError('shape mismatch');const s=[...a[0].shape];s.splice(ax,0,a.length);const o=new Float64Array(product(s));for(let i=0;i<a.length;i++){const c=[...s.keys()];for(let j=0;j<a[i].size;j++){const co=coords(j,a[i].shape);co.splice(ax,0,i);o[flatIndex(co,s)]=a[i]._valueAtFlat(j);}}return new NDArray(o,s);};
+/**
+ * Public NumPy exports: vstack, xs, x, ndim, hstack, xs, ndim.
+ * @public
+ */
 export const vstack=xs=>concatenate(xs.map(x=>asarray(x).ndim===1?asarray(x).reshape(1,-1):x),0),hstack=xs=>asarray(xs[0]).ndim===1?concatenate(xs,0):concatenate(xs,1);
+/**
+ * Public NumPy API: diag.
+ * @public
+ */
 export function diag(x,k=0){const a=asarray(x);if(a.ndim===1){const n=a.size+Math.abs(k),o=zeros([n,n]);for(let i=0;i<a.size;i++)o.set(k<0?i-k:i,k>0?i+k:i,a._valueAtFlat(i));return o;}if(a.ndim===2){const n=Math.max(0,Math.min(a.shape[0]+Math.min(k,0),a.shape[1]-Math.max(k,0))),o=zeros([n]);for(let i=0;i<n;i++)o.set(i,a.get(i+Math.max(0,-k),i+Math.max(0,k)));return o;}throw new RangeError('diag expects 1-D or 2-D');}
+/**
+ * Public NumPy exports: trace, x, a, s, i.
+ * @public
+ */
 export const trace=x=>{const a=asarray(x);if(a.ndim!==2)throw new RangeError('trace expects 2-D');let s=0;for(let i=0;i<Math.min(...a.shape);i++)s+=a.get(i,i);return s;};
 /** NumPy matmul semantics for vectors, matrices and broadcasted N-D batches. */
 export function matmul(aa,bb){let a=asarray(aa),b=asarray(bb);if(!a.ndim||!b.ndim)throw new RangeError('matmul operands must have at least one dimension');const av=a.ndim===1,bv=b.ndim===1;if(av)a=a.reshape(1,a.shape[0]);if(bv)b=b.reshape(b.shape[0],1);const [m,k]=a.shape.slice(-2),[kb,n]=b.shape.slice(-2);if(k!==kb)throw new RangeError('matmul core dimensions mismatch');if(a.ndim===2&&b.ndim===2){const fast=acceleratedGemm({a:Float64Array.from(a.copy().data),b:Float64Array.from(b.copy().data),m,n,k,alpha:1,beta:0});if(fast&&fast.length===m*n)return new NDArray(fast,[m,n]);}const ba=a.shape.slice(0,-2),bbat=b.shape.slice(0,-2),batch=bshape(ba,bbat),outShape=[...batch,...(av?[]:[m]),...(bv?[]:[n])],batchN=product(batch),o=new Float64Array(batchN*m*n);const offset=(arr,bc)=>{const pad=batch.length-(arr.length-2);let z=arr.offset;for(let d=0;d<arr.length-2;d++)if(arr.shape[d]!==1)z+=bc[d+pad]*arr.strides[d];return z;};for(let q=0;q<batchN;q++){const bc=coords(q,batch),oa=offset(a,bc),ob=offset(b,bc);for(let i=0;i<m;i++)for(let p=0;p<k;p++){const x=a.data[oa+i*a.strides[a.ndim-2]+p*a.strides[a.ndim-1]];for(let j=0;j<n;j++)o[q*m*n+i*n+j]+=x*b.data[ob+p*b.strides[b.ndim-2]+j*b.strides[b.ndim-1]];}}const out=new NDArray(o,[...batch,m,n]);return outShape.length?out.reshape(outShape):out.item();}
+/**
+ * Public NumPy exports: dot.
+ * @public
+ */
 export const dot=matmul;
 /** Einstein summation for explicit labels, two operands, no ellipsis. */
 export function einsum(spec,...operands){const [lhs,rhs]=String(spec).replaceAll(' ','').split('->'),terms=lhs.split(',');if(terms.length!==operands.length||operands.length<1||operands.length>2)throw new RangeError('einsum supports one or two operands');const arrays=operands.map(x=>asarray(x)),labels=terms.map((t,i)=>{if(t.length!==arrays[i].ndim)throw new RangeError('subscript rank mismatch');return [...t];}),out=rhs===undefined?null:[...rhs],dimsByLabel=new Map();labels.forEach((ls,i)=>ls.forEach((l,d)=>{const n=arrays[i].shape[d];if(dimsByLabel.has(l)&&dimsByLabel.get(l)!==n)throw new RangeError('dimension mismatch');dimsByLabel.set(l,n);}));const counts=new Map();labels.flat().forEach(l=>counts.set(l,(counts.get(l)||0)+1));const output=out??[...dimsByLabel.keys()].filter(l=>counts.get(l)===1),all=[...new Set(labels.flat())],os=output.map(l=>dimsByLabel.get(l)),red=all.filter(l=>!output.includes(l)),rs=red.map(l=>dimsByLabel.get(l)),result=zeros(os.length?os:[]);const total=product(os),rtotal=product(rs);for(let oi=0;oi<total;oi++){const oc=coords(oi,os),map={};output.forEach((l,j)=>map[l]=oc[j]);let sum=0;for(let ri=0;ri<rtotal;ri++){const rc=coords(ri,rs);red.forEach((l,j)=>map[l]=rc[j]);let v=1;arrays.forEach((a,i)=>{const ix=labels[i].map(l=>map[l]);v*=a.get(...ix);});sum+=v;}if(os.length)result.data[oi]=sum;else result.data[0]=sum;}return os.length?result:result.item();}
 /** Deterministic PCG-style small PRNG; pass seed for reproducibility. */
 export class Random {constructor(seed=Date.now()){this.state=BigInt.asUintN(64,(BigInt(seed)||1n)+0x9e3779b97f4a7c15n);this._u32();} _u32(){const old=this.state;this.state=BigInt.asUintN(64,old*6364136223846793005n+1442695040888963407n);const x=Number(BigInt.asUintN(32,((old>>18n)^old)>>27n));const r=Number(old>>59n)&31;return ((x>>>r)|(x<<((-r)&31)))>>>0;} random(shape=[]){const s=dims(shape),n=product(s),o=new Float64Array(n);for(let i=0;i<n;i++)o[i]=this._u32()/4294967296;return new NDArray(o,s);} uniform(low=0,high=1,shape=[]){return this.random(shape).map(x=>low+(high-low)*x);} normal(mean=0,std=1,shape=[]){const s=dims(shape),o=new Float64Array(product(s));for(let i=0;i<o.length;i+=2){const u=Math.max(Number.EPSILON,this._u32()/4294967296),v=this._u32()/4294967296,r=Math.sqrt(-2*Math.log(u));o[i]=mean+std*r*Math.cos(2*Math.PI*v);if(i+1<o.length)o[i+1]=mean+std*r*Math.sin(2*Math.PI*v);}return new NDArray(o,s);} integers(low,high,shape=[]){return this.random(shape).map(x=>Math.floor(low+x*(high-low))).astype('int32');} choice(a,size=[]){const vals=a instanceof NDArray?Array.from(a.data):Array.from(a),ix=this.integers(0,vals.length,size);return ix.map(i=>vals[i]);} permutation(n){const a=Array.from({length:n},(_,i)=>i);for(let i=n-1;i>0;i--){const j=this._u32()%(i+1);[a[i],a[j]]=[a[j],a[i]];}return a;} }
+/**
+ * Public NumPy exports: random, default_rng, seed.
+ * @public
+ */
 export const random=new Random(),default_rng=seed=>new Random(seed);
 /** NumPy .npy v1 little-endian serializer/parser (supported primitive dtypes). */
 export function encodeNPY(a){a=asarray(a).copy();const descr={float64:'<f8',float32:'<f4',int32:'<i4',uint32:'<u4',int16:'<i2',uint16:'<u2',int8:'|i1',uint8:'|u1',bool:'|b1'}[a.dtype];const header=`{'descr': '${descr}', 'fortran_order': False, 'shape': (${a.shape.join(', ')}${a.ndim===1?',':''}), }`;const pad=(16-((10+header.length+1)%16))%16,h=header+' '.repeat(pad)+'\n',bytes=new TextEncoder().encode(h),out=new Uint8Array(10+bytes.length+a.data.byteLength);out.set([0x93,0x4e,0x55,0x4d,0x50,0x59,1,0],0);new DataView(out.buffer).setUint16(8,bytes.length,true);out.set(bytes,10);out.set(new Uint8Array(a.data.buffer,a.data.byteOffset,a.data.byteLength),10+bytes.length);return out;}
+/**
+ * Decode NumPy .npy bytes into an NDArray.
+ * @public
+ */
 export function decodeNPY(input){const b=input instanceof Uint8Array?input:new Uint8Array(input);if(String.fromCharCode(...b.slice(1,6))!=='NUMPY')throw new TypeError('invalid NPY');const v=b[6],dv=new DataView(b.buffer,b.byteOffset,b.byteLength),hlen=v===1?dv.getUint16(8,true):dv.getUint32(8,true),start=v===1?10:12,head=new TextDecoder().decode(b.slice(start,start+hlen)),descr=head.match(/'descr':\s*'([^']+)'/)?.[1],shapeText=head.match(/'shape':\s*\(([^)]*)\)/)?.[1],fortran=/['\"]fortran_order['\"]\s*:\s*True/.test(head);if(!descr||shapeText===undefined)throw new TypeError('unsupported NPY header');const shape=shapeText.split(',').map(x=>x.trim()).filter(Boolean).map(Number),map={'<f8':'float64','|f8':'float64','=f8':'float64','>f8':'float64','<f4':'float32','>f4':'float32','<i4':'int32','>i4':'int32','<u4':'uint32','>u4':'uint32','<i2':'int16','>i2':'int16','<u2':'uint16','>u2':'uint16','|i1':'int8','|u1':'uint8','|b1':'bool'};const dtype=map[descr];if(!dtype)throw new TypeError(`unsupported NPY dtype ${descr}`);const C=dtypeCtor(dtype),n=product(shape),src=b.slice(start+hlen,start+hlen+n*C.BYTES_PER_ELEMENT),big=descr.startsWith('>');let values;if(big&&C.BYTES_PER_ELEMENT>1){const view=new DataView(src.buffer,src.byteOffset,src.byteLength);values=new C(n);const getters={float64:'getFloat64',float32:'getFloat32',int32:'getInt32',uint32:'getUint32',int16:'getInt16',uint16:'getUint16'};for(let i=0;i<n;i++)values[i]=view[getters[dtype]](i*C.BYTES_PER_ELEMENT,false);}else values=new C(src.slice().buffer);if(fortran&&shape.length>1){const out=new C(n),st=stridesOf(shape);for(let i=0;i<n;i++){const c=coords(i,shape);let f=0,m=1;for(let d=0;d<shape.length;d++){f+=c[d]*m;m*=shape[d];}out[i]=values[f];}values=out;}return new NDArray(values,shape,{dtype});}
 
 /** Additional NumPy-style helpers: sort, argsort, unique, squeeze, expandDims, flatten, ravel, repeat, tile, flip, roll, nonzero, countNonzero, cumprod, median, allclose, isclose, arrayEqual, outer, inner, cross. */
@@ -106,6 +198,10 @@ export function sort(x, { axis = -1 } = {}) {
   return out;
 }
 
+/**
+ * Public NumPy API: argsort.
+ * @public
+ */
 export function argsort(x) {
   const a = asarray(x);
   const vals = Array.from({ length: a.size }, (_, i) => [a._valueAtFlat(i), i]);
@@ -113,6 +209,10 @@ export function argsort(x) {
   return new NDArray(Int32Array.from(vals, (p) => p[1]), [a.size], { dtype: "int32" });
 }
 
+/**
+ * Public NumPy API: unique.
+ * @public
+ */
 export function unique(x) {
   const a = asarray(x);
   const seen = new Set();
@@ -121,12 +221,20 @@ export function unique(x) {
   return asarray(sorted, a.dtype);
 }
 
+/**
+ * Public NumPy API: squeeze.
+ * @public
+ */
 export function squeeze(x) {
   const a = asarray(x);
   const newShape = a.shape.filter((d) => d !== 1);
   return a.reshape(newShape.length ? newShape : [1]);
 }
 
+/**
+ * Public NumPy API: expandDims.
+ * @public
+ */
 export function expandDims(x, axis = 0) {
   const a = asarray(x);
   const ax = axis < 0 ? axis + a.ndim + 1 : axis;
@@ -136,14 +244,26 @@ export function expandDims(x, axis = 0) {
   return a.reshape(s);
 }
 
+/**
+ * Public NumPy API: flatten.
+ * @public
+ */
 export function flatten(x) {
   return asarray(x).copy().reshape(-1);
 }
 
+/**
+ * Public NumPy API: ravel.
+ * @public
+ */
 export function ravel(x) {
   return asarray(x).reshape(-1);
 }
 
+/**
+ * Public NumPy API: repeat.
+ * @public
+ */
 export function repeat(x, repeats) {
   const a = asarray(x).copy();
   const out = [];
@@ -154,6 +274,10 @@ export function repeat(x, repeats) {
   return asarray(out, a.dtype);
 }
 
+/**
+ * Public NumPy API: tile.
+ * @public
+ */
 export function tile(x, reps) {
   const a = asarray(x);
   const r = Math.max(0, Math.floor(reps));
@@ -163,12 +287,20 @@ export function tile(x, reps) {
   return asarray(out, a.dtype);
 }
 
+/**
+ * Public NumPy API: flip.
+ * @public
+ */
 export function flip(x) {
   const a = asarray(x).copy();
   const flat = Array.from({ length: a.size }, (_, i) => a._valueAtFlat(a.size - 1 - i));
   return asarray(flat, a.dtype).reshape(a.shape);
 }
 
+/**
+ * Public NumPy API: roll.
+ * @public
+ */
 export function roll(x, shift) {
   const a = asarray(x);
   const n = a.size;
@@ -179,6 +311,10 @@ export function roll(x, shift) {
   return asarray(out, a.dtype).reshape(a.shape);
 }
 
+/**
+ * Public NumPy API: nonzero.
+ * @public
+ */
 export function nonzero(x) {
   const a = asarray(x);
   const idx = [];
@@ -186,6 +322,10 @@ export function nonzero(x) {
   return new NDArray(Int32Array.from(idx), [idx.length], { dtype: "int32" });
 }
 
+/**
+ * Public NumPy API: countNonzero.
+ * @public
+ */
 export function countNonzero(x) {
   const a = asarray(x);
   let c = 0;
@@ -193,6 +333,10 @@ export function countNonzero(x) {
   return c;
 }
 
+/**
+ * Public NumPy API: cumprod.
+ * @public
+ */
 export function cumprod(x) {
   const a = asarray(x);
   const out = new Float64Array(a.size);
@@ -201,18 +345,34 @@ export function cumprod(x) {
   return new NDArray(out, [a.size]);
 }
 
+/**
+ * Public NumPy API: median.
+ * @public
+ */
 export function median(x) {
   return quantile(x, 0.5);
 }
 
+/**
+ * Compare numbers using relative and absolute tolerances.
+ * @public
+ */
 export function isclose(a, b, { rtol = 1e-5, atol = 1e-8 } = {}) {
   return binary(a, b, (u, v) => (Math.abs(u - v) <= atol + rtol * Math.abs(v) ? 1 : 0)).astype("bool");
 }
 
+/**
+ * Public NumPy API: allclose.
+ * @public
+ */
 export function allclose(a, b, opts = {}) {
   return all(isclose(a, b, opts));
 }
 
+/**
+ * Public NumPy API: arrayEqual.
+ * @public
+ */
 export function arrayEqual(a, b) {
   const xa = asarray(a);
   const xb = asarray(b);
@@ -223,6 +383,10 @@ export function arrayEqual(a, b) {
   return true;
 }
 
+/**
+ * Public NumPy API: outer.
+ * @public
+ */
 export function outer(a, b) {
   const xa = flatten(a);
   const xb = flatten(b);
@@ -233,6 +397,10 @@ export function outer(a, b) {
   return new NDArray(out, [xa.size, xb.size]);
 }
 
+/**
+ * Public NumPy API: inner.
+ * @public
+ */
 export function inner(a, b) {
   const xa = flatten(a);
   const xb = flatten(b);
@@ -242,6 +410,10 @@ export function inner(a, b) {
   return s;
 }
 
+/**
+ * Public NumPy API: cross.
+ * @public
+ */
 export function cross(a, b) {
   const xa = flatten(a).toArray();
   const xb = flatten(b).toArray();
@@ -253,5 +425,9 @@ export function cross(a, b) {
   ]);
 }
 
+/**
+ * Public NumPy exports: numpy.
+ * @public
+ */
 export const numpy=Object.freeze({NDArray,array,asarray,zeros,ones,full,arange,linspace,eye,add,subtract,multiply,divide,power,maximum,minimum,exp,log,sqrt,sin,cos,tan,abs,floor,ceil,round,negative,sum,mean,std,var:var_,min,max,dot,matmul,einsum,prod,cumsum,diff,clip,where,zerosLike,onesLike,isfinite,isnan,all,any,argmax,argmin,quantile,percentile,concatenate,stack,vstack,hstack,diag,trace,random,default_rng,encodeNPY,decodeNPY,sort,argsort,unique,squeeze,expandDims,flatten,ravel,repeat,tile,flip,roll,nonzero,countNonzero,cumprod,median,isclose,allclose,arrayEqual,outer,inner,cross});
 export default numpy;

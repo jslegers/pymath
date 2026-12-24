@@ -224,3 +224,22 @@ console.log(df.dropna().toRecords()); // [{ a: 10, b: 1 }, { a: 30, b: 3 }]
 ## Core Features Documentation
 
 See the linked reference suite starting at [docs/CORE-FEATURES.md](docs/CORE-FEATURES.md).
+
+
+## API reference documentation
+
+The public Math, NumPy-inspired, and pandas-inspired APIs are documented in
+[`docs/MATH-API.md`](docs/MATH-API.md), [`docs/NUMPY-API.md`](docs/NUMPY-API.md),
+and [`docs/PANDAS-API.md`](docs/PANDAS-API.md). Source-level JSDoc is included
+on the exported Math, NDArray, Series, and DataFrame declarations.
+
+Regenerate the Markdown references at any time:
+
+```sh
+npm run docs:api
+```
+
+After `npm install` (or `npm run prepare`) configures the repository's
+`.githooks` directory, the pre-commit hook regenerates and stages the API
+Markdown files automatically. To configure hooks manually, run
+`git config core.hooksPath .githooks`.

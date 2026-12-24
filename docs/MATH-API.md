@@ -1,25 +1,56 @@
-# Scalar Math & Scientific API
+# Math API reference
 
-Back to [Core Features Reference](CORE-FEATURES.md).
+Generated from the public numerical helper modules. The main package entry point also exposes JavaScript's standard `Math` functions, constants `e`, `pi`, `tau`, `inf`, and `nan`, plus degree/radian conversion and floating-point predicates.
 
-## Python `math` Parity
+## Integer helpers
 
-- **Constants:** `e`, `pi`, `tau`, `inf`, `nan`.
-- **Trigonometric & hyperbolic:** `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`, `degrees`, `radians`, `hypot`, `dist`.
-- **Exponents, logs & powers:** `exp`, `exp2`, `expm1`, `log`, `log2`, `log10`, `log1p`, `pow`, `sqrt`, `cbrt`.
-- **Rounding, signs & IEEE-754 helpers:** `ceil`, `floor`, `trunc`, `fabs`, `copysign`, `fmod`, `remainder`, `modf`, `frexp`, `ldexp`, `isfinite`, `isinf`, `isnan`, `ulp`, `nextafter`, `fma`.
-- **Summation & products:** `fsum` (Neumaier compensated summation), `sumprod`, `prod`.
-- **Special functions:** `erf`, `erfc`, `gamma`, `lgamma` (approximations; verify precision for sensitive workloads).
+| API | Kind | Description |
+|---|---|---|
+| `comb` | Function | Return the number of k-combinations of n items. |
+| `factorial` | Function | Return n factorial; accepts safe integers and BigInt. |
+| `gcd` | Function | Return the greatest common divisor of the supplied integers. |
+| `isqrt` | Function | Return the integer square root of a nonnegative integer. |
+| `lcm` | Function | Return the least common multiple of the supplied integers. |
+| `perm` | Function | Return the number of ordered k-permutations of n items. |
 
-## Integer Combinatorics (`Number` & `BigInt`)
+## Floating-point helpers
 
-- `factorial`, `gcd`, `lcm`, `isqrt`, `comb`, `perm` (with explicit guards against mixing `BigInt` and `Number` where disallowed).
+| API | Kind | Description |
+|---|---|---|
+| `dist` | Function | Return the Euclidean distance between two points. |
+| `fmod` | Function | Return the remainder using JavaScript remainder semantics. |
+| `fsum` | Function | Accurately sum an iterable of JavaScript numbers. |
+| `hypot` | Function | Return the Euclidean norm of the supplied coordinates. |
+| `isclose` | Function | Compare two numbers using relative and absolute tolerances. |
+| `modf` | Function | Split a number into fractional and integral parts. |
 
-## Scientific Modules
+## Python-compatible math helpers
 
-- **`Matrix` (`src/science/matrix.js`):** Dense row-major matrices, `from`, `zeros`, `identity`, `transpose`, `multiply`, `determinant`, and `solve` (partial-pivoting Gaussian elimination).
-- **`Complex` (`src/science/complex.js`):** Immutable complex arithmetic (`add`, `sub`, `mul`, `div`, `abs`, `arg`, `conj`, `exp`, `log`, `sqrt`, `pow`).
-- **Quadrature (`src/science/integration.js`):** `integrate` (adaptive Simpson) and `trapezoid`.
-- **Interpolation (`src/science/interpolation.js`):** `linear`, `linearTable`, and `cubicHermite`.
-- **Statistics (`src/science/statistics.js`):** `mean`, `median`, `variance`, `stdev`, `quantile`, `covariance`, `correlation`, `mode`.
-- **FFT (`src/science/fft.js`):** Radix-2 Cooley-Tukey `fft` and `ifft` (requires power-of-two lengths).
+| API | Kind | Description |
+|---|---|---|
+| `acos` | Function | Return the inverse cosine. |
+| `acosh` | Function | Return the inverse hyperbolic cosine. |
+| `asin` | Function | Return the inverse sine. |
+| `atanh` | Function | Return the inverse hyperbolic tangent. |
+| `erf` | Function | Return the Gaussian error function. |
+| `erfc` | Function | Return the complementary error function. |
+| `exp2` | Function | Return 2 raised to x. |
+| `fabs` | Function | Return the absolute value of a real number. |
+| `fma` | Function | Return x*y+z, using Math.fma when available. |
+| `frexp` | Function | Decompose a number into a fraction and a base-two exponent. |
+| `gamma` | Function | Return the gamma function. |
+| `ldexp` | Function | Multiply a number by a power of two. |
+| `lgamma` | Function | Return the natural logarithm of the absolute gamma function. |
+| `log10` | Function | Return the base-ten logarithm. |
+| `log1p` | Function | Return log(1+x), preserving precision for small x. |
+| `log2` | Function | Return the base-two logarithm. |
+| `nextafter` | Function | Step toward y by a requested number of representable values. |
+| `pow` | Function | Raise x to the power y with math-compatible domain checks. |
+| `prod` | Function | Return the product of an iterable. |
+| `remainder` | Function | Return the IEEE-style remainder using ties-to-even quotient rounding. |
+| `sumprod` | Function | Return the sum of pairwise products from two iterables. |
+| `ulp` | Function | Return the spacing to the next representable number at x. |
+
+## Additional top-level Math exports
+
+The package default export includes the native functions `acos`, `acosh`, `asin`, `asinh`, `atan`, `atan2`, `atanh`, `cbrt`, `ceil`, `cos`, `cosh`, `exp`, `expm1`, `floor`, `log`, `log10`, `log1p`, `log2`, `pow`, `sin`, `sinh`, `sqrt`, `tan`, `tanh`, `trunc`, and `abs`. It also provides `degrees`, `radians`, `copysign`, `isfinite`, `isinf`, `isnan`, and `backend` (WASM loading and batch operations).

@@ -1,5 +1,9 @@
 const isBigInt = x => typeof x === "bigint";
 
+/**
+ * Return n factorial for safe integers or BigInt.
+ * @public
+ */
 export function factorial(n) {
   if (isBigInt(n)) {
     if (n < 0n) throw new RangeError("factorial() not defined for negative values");
@@ -15,6 +19,10 @@ export function factorial(n) {
   return r;
 }
 
+/**
+ * Return the greatest common divisor of integer arguments.
+ * @public
+ */
 export function gcd(...values) {
   const wantsBigInt = values.some(isBigInt);
   let result = 0n;
@@ -28,6 +36,10 @@ export function gcd(...values) {
   return wantsBigInt ? result : Number(result);
 }
 
+/**
+ * Return the least common multiple of integer arguments.
+ * @public
+ */
 export function lcm(...values) {
   const wantsBigInt = values.some(isBigInt);
   let result = 1n;
@@ -45,6 +57,10 @@ export function lcm(...values) {
   return wantsBigInt ? result : Number(result);
 }
 
+/**
+ * Return the integer square root of a nonnegative integer.
+ * @public
+ */
 export function isqrt(n) {
   const wasBigInt = isBigInt(n);
   if (!wasBigInt && !Number.isSafeInteger(n))
@@ -61,6 +77,10 @@ export function isqrt(n) {
   return wasBigInt ? x : Number(x);
 }
 
+/**
+ * Return the number of k-combinations of n items.
+ * @public
+ */
 export function comb(n, k) {
   const wasBigInt = isBigInt(n) || isBigInt(k);
   n = BigInt(n); k = BigInt(k);
@@ -72,6 +92,10 @@ export function comb(n, k) {
   return wasBigInt ? result : Number(result);
 }
 
+/**
+ * Return the number of ordered k-permutations of n items.
+ * @public
+ */
 export function perm(n, k = undefined) {
   const wasBigInt = isBigInt(n) || isBigInt(k);
   n = BigInt(n);
