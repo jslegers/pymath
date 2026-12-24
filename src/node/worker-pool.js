@@ -1,5 +1,4 @@
 import { Worker } from "node:worker_threads";
-import { fileURLToPath } from "node:url";
 import { availableParallelism } from "node:os";
 
 const DEFAULT_WORKER_URL = new URL("./compute-worker.js", import.meta.url);
@@ -11,7 +10,12 @@ const DEFAULT_WORKER_URL = new URL("./compute-worker.js", import.meta.url);
  * Inputs are structured-cloned by Node; pass ordinary arrays or typed arrays.
  */
 export class NodeWorkerPool {
-  constructor({ size = Math.max(1, Math.min(4, availableParallelism() - 1)), workerURL = DEFAULT_WORKER_URL } = {}) {
+  constructor({
+    size = Math.max(1, Math.min(4, availableParallelism() - 1)),
+    workerURL = DEFAULT_WORKER_URL,
+    resourceLimits,
+    workerName = "pymath-worker"
+  } = {}) {
     if (!Number.isInteger(size) || size < 1) {
       throw new RangeError("worker pool size must be a positive integer");
     }
@@ -21,14 +25,17 @@ export class NodeWorkerPool {
     this.nextId = 1;
     this.cursor = 0;
     this.closed = false;
+    this.resourceLimits = resourceLimits;
+    this.workerName = workerName;
 
     const url = workerURL instanceof URL ? workerURL : new URL(workerURL, `file://${process.cwd()}/`);
     for (let index = 0; index < size; index += 1) this.#spawn(url);
   }
 
   #spawn(url) {
-    const worker = new Worker(fileURLToPath(url), {
-      type: "module",
+    const worker = new Worker(url, {
+      name: `${this.workerName}-${this.workers.length}`,
+      resourceLimits: this.resourceLimits,
       // Do not inherit the parent's execArgv. Test runners and embedders may
       // inject process-only or CLI-only flags that Worker rejects (for example
       // --test, --trace-event-file-pattern, or security/runtime flags).
@@ -52,6 +59,7 @@ export class NodeWorkerPool {
     });
 
     worker.on("error", (error) => this.#retire(record, error));
+    worker.on("messageerror", (error) => this.#retire(record, error));
     worker.on("exit", (code) => {
       if (record.alive) {
         const reason = new Error(`Worker exited unexpectedly with code ${code}`);
@@ -72,7 +80,7 @@ export class NodeWorkerPool {
     }
   }
 
-  run(operation, payload = {}) {
+  run(operation, payload = {}, { transferList = [] } = {}) {
     if (this.closed) return Promise.reject(new Error("worker pool is closed"));
     const active = this.workers.filter((record) => record.alive);
     if (active.length === 0) return Promise.reject(new Error("no live workers remain in the pool"));
@@ -83,12 +91,20 @@ export class NodeWorkerPool {
       return Promise.reject(new TypeError("payload must be an object"));
     }
 
-    const record = active[this.cursor++ % active.length];
+    // Prefer the least-loaded worker; round-robin breaks ties to avoid
+    // repeatedly favouring the first worker when tasks complete together.
+    const loads = new Map(active.map((record) => [record, 0]));
+    for (const task of this.pending.values()) {
+      if (loads.has(task.record)) loads.set(task.record, loads.get(task.record) + 1);
+    }
+    const minimumLoad = Math.min(...loads.values());
+    const leastLoaded = active.filter((record) => loads.get(record) === minimumLoad);
+    const record = leastLoaded[this.cursor++ % leastLoaded.length];
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject, record });
       try {
-        record.worker.postMessage({ id, operation, ...payload });
+        record.worker.postMessage({ id, operation, ...payload }, transferList);
       } catch (error) {
         this.pending.delete(id);
         reject(error);

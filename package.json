@@ -6,8 +6,13 @@
   "description": "A cross-platform JavaScript numerical toolkit with browser and Node.js worker support and an optional Rust/WebAssembly backend.",
   "exports": {
     ".": {
-      "node": "./src/node/index.js",
-      "browser": "./src/index.js",
+      "node": {
+        "import": "./src/node/index.js"
+      },
+      "browser": {
+        "import": "./src/index.js"
+      },
+      "import": "./src/index.js",
       "default": "./src/index.js"
     },
     "./node": "./src/node/index.js",
@@ -23,13 +28,13 @@
     "oracle": "python tests/python/cpython-oracle.py",
     "test:node": "node --test tests/node/*.test.js",
     "test:browser": "playwright test",
-    "ci": "npm test && npm run test:browser && npm run check && npm run check:cpython && npm run oracle"
+    "ci": "npm run check && npm run test:node && npm run test:browser && npm run check:cpython && npm run oracle"
   },
   "devDependencies": {
     "@playwright/test": "^1.55.0"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=24"
   },
   "license": "MIT"
 }
