@@ -1,10 +1,13 @@
 import * as integer from "./core/integer.js";
 import * as floating from "./core/floating.js";
-import { loadWasm, hypotBatch, polynomialBatch } from "./wasm/backend.js";
+import { loadWasm, hypotBatch, polynomialBatch, matmulBatch } from "./wasm/backend.js";
 import * as pyMath from "./core/python-math.js";
 export { Matrix } from "./science/matrix.js";
 export { DataFrame, Series, readCSV, concat as concatDataFrames, merge as mergeDataFrames, pandas } from "./science/dataframe.js";
-export { NDArray, array, asarray, zeros, ones, full, arange, linspace, eye, add, subtract, multiply, divide, power, maximum, minimum, exp as arrayExp, log as arrayLog, sqrt as arraySqrt, sin as arraySin, cos as arrayCos, tan as arrayTan, abs as arrayAbs, floor as arrayFloor, ceil as arrayCeil, round as arrayRound, negative, sum, mean, std, min, max, dot, matmul, numpy, var_, prod, cumsum, diff, clip, where, zerosLike, onesLike, isfinite, isnan, all, any, argmax, argmin, quantile, percentile, concatenate, stack, vstack, hstack, diag, trace } from "./science/ndarray.js";
+export { registerAccelerationBackend, clearAccelerationBackends, getAccelerationInfo } from './science/performance.js';
+export * as serialization from './science/serialization.js';
+export { toArrowIPC, fromArrowIPC } from './science/arrow.js';
+export { NDArray, array, asarray, zeros, ones, full, arange, linspace, eye, add, subtract, multiply, divide, power, maximum, minimum, exp as arrayExp, log as arrayLog, sqrt as arraySqrt, sin as arraySin, cos as arrayCos, tan as arrayTan, abs as arrayAbs, floor as arrayFloor, ceil as arrayCeil, round as arrayRound, negative, sum, mean, std, min, max, dot, matmul, numpy, var_, prod, cumsum, diff, clip, where, zerosLike, onesLike, isfinite, isnan, all, any, argmax, argmin, quantile, percentile, concatenate, stack, vstack, hstack, diag, trace, einsum, random, default_rng, Random, encodeNPY, decodeNPY } from "./science/ndarray.js";
 export { default as np } from "./science/ndarray.js";
 export { Complex } from "./science/complex.js";
 export { integrate, trapezoid } from "./science/integration.js";
@@ -40,7 +43,7 @@ const api = {
   isinf: x => Math.abs(x) === Infinity,
   isnan: Number.isNaN,
   modf: floating.modf,
-  backend: Object.freeze({ loadWasm, hypotBatch, polynomialBatch })
+  backend: Object.freeze({ loadWasm, hypotBatch, polynomialBatch, matmulBatch })
 };
 
 export default Object.freeze(api);

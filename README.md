@@ -38,15 +38,18 @@ import { array, zeros, ones, arange, linspace, add, mean, matmul } from 'pymath/
 
 ## NumPy-inspired arrays
 
-Arrays are dense, row-major, `Float64Array`-backed values. The initial API includes:
+Arrays are dense, row-major typed-array values. `float64` is the default; `float32`, signed/unsigned 8/16/32-bit integers and `bool` are supported. The expanded API includes:
 
 - Construction: `array`, `asarray`, `zeros`, `ones`, `full`, `eye`, `arange`, `linspace`
-- Shape operations: `shape`, `ndim`, `size`, `reshape`, `transpose`, `toArray`, `tolist`, `item`
+- Shape operations: `shape`, `ndim`, `size`, `reshape`, `transpose`/`T`, `toArray`, `tolist`, `item`, `copy`, `astype`
+- Indexing: `get`/`set`, `slice` with `{ start, stop, step }` selectors, integer and boolean index arrays via `slice`; basic slices, transpose and compatible reshapes share storage, while advanced indexing copies
 - Broadcasting and elementwise operations: `add`, `subtract`, `multiply`, `divide`, `power`, `maximum`, `minimum`, `exp`, `log`, `sqrt`, `sin`, `cos`, `tan`, `abs`, `floor`, `ceil`, `round`, `negative`
 - Reductions/statistics: `sum`, `prod`, `mean`, `var`, `std`, `min`, `max`, `argmin`, `argmax`, `quantile`, `percentile`, `all`, `any`
 - Array transforms: `concatenate`, `stack`, `vstack`, `hstack`, `diag`, `trace`, `cumsum`, `diff`, `clip`, `where`, `zerosLike`, `onesLike`
 - Finite-value helpers: `isfinite`, `isnan`
-- Linear algebra: 2-D `dot` and `matmul`
+- Linear algebra: vector, matrix and broadcasted N-D `dot`/`matmul`, plus explicit-label `einsum` (one or two operands, no ellipsis)
+- Random: seeded `default_rng(seed)` with `random`, `uniform`, `normal`, `integers`, `choice` and `permutation`
+- Interchange: NumPy `.npy` v1 C-order `encodeNPY` / `decodeNPY`, plus typed JSON array serialization
 
 Example:
 
@@ -60,7 +63,7 @@ console.log(np.sum(a));             // 21
 console.log(np.mean(a, 0).toArray()); // [2.5, 3.5, 4.5]
 ```
 
-This is not yet a full NumPy port: dtype promotion, integer/boolean/string arrays, views/strides, advanced indexing, masked arrays, random, FFT conventions, generalized N-D matmul, einsum, sparse arrays, and the broader NumPy ecosystem are not implemented. `NDArray` currently stores binary64 values only. Use `toArray()` / `tolist()` for plain JavaScript nested arrays and `data` for the underlying typed storage.
+This is not a full NumPy port. Dtype promotion rules, string/object arrays, masked arrays, full NumPy indexing grammar (including multiple advanced index arrays), `einsum` ellipses and three-or-more operands, Fortran-order `.npy` writing, sparse arrays and many NumPy edge cases are outside the current subset (the reader accepts C- and Fortran-order NPY v1/v2/v3 headers for the supported primitive dtypes). Advanced indexing currently supports one indexed axis per operation. Basic slicing returns shared-buffer views; advanced indexing returns copies. Use `toArray()` / `tolist()` for plain JavaScript nested arrays and `data` for the backing typed storage.
 
 ## Pandas-inspired tabular data
 
@@ -82,7 +85,33 @@ const imported = readCSV('name,value\na,10\nb,20');
 console.log(imported.toCSV());
 ```
 
-Supported DataFrame operations include column selection (`get`, `select`, `set`, `drop`), row filtering, `head`/`tail`, sorting, `describe`, basic `groupBy().sum()/mean()/agg()`, CSV parsing/serialization, concatenation and equi-joins with `merge`. Series includes mapping, filtering, basic reductions, uniqueness and value counts. Data is held as JavaScript arrays; this layer does not implement pandas' index alignment, nullable extension dtypes, MultiIndex, time series, categorical types, query engine, or full groupby/join semantics.
+DataFrame columns are stored column-wise (one vector per column), rather than as an array of row objects. Supported operations include selection, filtering, sorting, `describe`, `groupBy`, missing-value checks/fill/drop, `pivotTable`, fixed-duration `resample(...).mean()/sum()/min()/max()/count()`, CSV parsing and chunked CSV output, JSON Lines, and multi-key inner/left/right/outer/cross joins. Series adds `.dt` date components and rolling-window reductions. The `toArrowTable()`/`fromArrowTable()` methods exchange a dependency-free columnar table descriptor. This remains a focused subset: no pandas index alignment, MultiIndex, categorical/nullable extension dtypes, calendar-aware month/quarter resampling, full pivot semantics or full pandas join/groupby behavior.
+
+### Interoperability and acceleration
+
+```js
+import np from 'pymath/numpy';
+import { DataFrame } from 'pymath/pandas';
+import { encodeArrayJSON, decodeArrayJSON } from 'pymath/serialization';
+import { registerAccelerationBackend, getAccelerationInfo } from 'pymath/performance';
+
+const a = np.array([[1, 2], [3, 4]], { dtype: 'float32' });
+const bytes = np.encodeNPY(a);             // NumPy .npy v1 byte buffer
+const restored = np.decodeNPY(bytes);
+const json = encodeArrayJSON(restored);
+const roundTrip = decodeArrayJSON(json);
+
+const frame = new DataFrame([{ day: new Date(), value: 3 }]);
+const arrowDescriptor = frame.toArrowTable(); // columnar interchange object
+const csv = [...frame.toCSVChunks({ chunkSize: 500 })].join('');
+
+// Optional synchronous BLAS/SIMD adapter. The adapter receives packed row-major
+// Float64Array inputs and { m, n, k, alpha, beta }; return m*n values.
+registerAccelerationBackend({ blas: ({ a, b, m, n, k }) => myBlasGemm(a, b, m, n, k) });
+console.log(getAccelerationInfo());
+```
+
+For Apache Arrow IPC bytes, install the optional `apache-arrow` package and use `toArrowIPC()` / `fromArrowIPC()` from `pymath/arrow`. The built-in Arrow descriptor is not itself an Arrow IPC stream. The optional Rust/WASM backend exposes `backend.matmulBatch()`; when built with a SIMD-capable WebAssembly target it selects the `simd128` kernel, otherwise it falls back to the Rust scalar kernel and then JavaScript. A registered BLAS/SIMD adapter is used by synchronous 2-D `matmul`; absent an adapter, the portable JS kernel is used. No native BLAS library is bundled.
 
 ## Scalar and scientific functionality
 
@@ -116,7 +145,7 @@ Install Rust with the `wasm32-unknown-unknown` target and `wasm-pack`, then run:
 npm run build:wasm
 ```
 
-The JavaScript fallback remains available if the generated module is absent. Rust currently implements batch hypot and polynomial evaluation. Benchmark on the actual target device and workload before selecting a backend; WASM is not assumed to be faster.
+The JavaScript fallback remains available if the generated module is absent. Rust implements batch hypot, polynomial evaluation and matrix multiplication, including an optional WebAssembly `simd128` kernel. `backend.matmulBatch()` is asynchronous because it may need to load the WASM module. The build was not exercised in every environment; the JavaScript fallback remains available. Benchmark on the actual target device and workload before selecting a backend; WASM is not assumed to be faster.
 
 ## Tests, benchmarks and CI
 
@@ -135,4 +164,4 @@ GitHub Actions runs on every push and pull request. The workflow tests Node.js 2
 
 ## Numerical scope and limitations
 
-`pymath` is not a bit-for-bit CPython replacement and the NumPy-inspired layer is not a full NumPy replacement. JavaScript uses binary64 `Number`; Python integers are arbitrary precision. Selected integer helpers accept `BigInt`. Exception classes/messages and some corner-case semantics differ from CPython. `gamma`/`lgamma` and `erf`/`erfc` use approximations; fallback `fma` is not truly fused on runtimes without a native fused operation. The compact scientific modules are baseline implementations, not replacements for NumPy/SciPy/BLAS/LAPACK. FFT currently requires power-of-two input lengths. The CPython audit checks exported names, not numerical equivalence.
+`pymath` is not a bit-for-bit CPython replacement and the NumPy-inspired layer is not a full NumPy replacement. JavaScript uses binary64 `Number`; Python integers are arbitrary precision. Selected integer helpers accept `BigInt`. Exception classes/messages and some corner-case semantics differ from CPython. `gamma`/`lgamma` and `erf`/`erfc` use approximations; fallback `fma` is not truly fused on runtimes without a native fused operation. The compact scientific modules are baseline implementations, not replacements for NumPy/SciPy/BLAS/LAPACK. BLAS acceleration requires an application-supplied adapter; no BLAS dependency is bundled. The pure-JavaScript matrix kernel is the default. FFT currently requires power-of-two input lengths. The CPython audit checks exported names, not numerical equivalence.

@@ -1,140 +1,77 @@
-/** NumPy-inspired dense n-dimensional arrays backed by Float64Array. */
-const product = xs => xs.reduce((a, b) => a * b, 1);
-const shapeOf = value => {
-  if (!Array.isArray(value) && !ArrayBuffer.isView(value)) return [];
-  const n = value.length;
-  if (!n) return [0];
-  const child = shapeOf(value[0]);
-  for (let i = 1; i < n; i++) {
-    const s = shapeOf(value[i]);
-    if (s.length !== child.length || s.some((v, j) => v !== child[j])) throw new RangeError('array must be rectangular');
-  }
-  return [n, ...child];
-};
-const flatten = (v, out = []) => {
-  if (Array.isArray(v) || ArrayBuffer.isView(v)) for (const x of v) flatten(x, out);
-  else out.push(Number(v));
-  return out;
-};
-const stridesOf = shape => shape.map((_, i) => product(shape.slice(i + 1)));
-const normalizeAxis = (axis, ndim) => {
-  if (axis === undefined || axis === null) return null;
-  const a = axis < 0 ? axis + ndim : axis;
-  if (!Number.isInteger(a) || a < 0 || a >= ndim) throw new RangeError('axis out of bounds');
-  return a;
-};
-const broadcastShape = (a, b) => {
-  const n = Math.max(a.length, b.length), out = Array(n);
-  for (let i = 0; i < n; i++) {
-    const x = a[a.length - n + i] ?? 1, y = b[b.length - n + i] ?? 1;
-    if (x !== y && x !== 1 && y !== 1) throw new RangeError('operands could not be broadcast together');
-    out[i] = Math.max(x, y);
-  }
-  return out;
-};
-const coords = (flat, shape) => {
-  const st = stridesOf(shape), c = Array(shape.length);
-  for (let i = 0; i < shape.length; i++) c[i] = Math.floor(flat / st[i]) % shape[i];
-  return c;
-};
-const flatIndex = (c, shape) => c.reduce((n, v, i) => n + v * stridesOf(shape)[i], 0);
-const nested = (data, shape, offset = { i: 0 }) => {
-  if (!shape.length) return data[offset.i++];
-  return Array.from({ length: shape[0] }, () => nested(data, shape.slice(1), offset));
-};
-
+import { acceleratedGemm } from './performance.js';
+/** NumPy-inspired n-dimensional arrays. Basic indexing/reshape/transpose return shared-buffer views. */
+const product = xs => xs.reduce((a,b)=>a*b,1);
+const DTYPES = Object.freeze({float64:Float64Array,float32:Float32Array,int32:Int32Array,uint32:Uint32Array,int16:Int16Array,uint16:Uint16Array,int8:Int8Array,uint8:Uint8Array,bool:Uint8Array});
+const DTYPE_NAMES = new Map(Object.entries(DTYPES).map(([k,v])=>[v,k]));
+const dtypeCtor = dtype => { if(typeof dtype==='function' && DTYPE_NAMES.has(dtype)) return dtype; const C=DTYPES[String(dtype??'float64').toLowerCase()]; if(!C) throw new TypeError(`unsupported dtype: ${dtype}`); return C; };
+const shapeOf = v => { if(!Array.isArray(v)&&!ArrayBuffer.isView(v))return []; if(!v.length)return [0];const c=shapeOf(v[0]);for(let i=1;i<v.length;i++){const s=shapeOf(v[i]);if(s.length!==c.length||s.some((x,j)=>x!==c[j]))throw new RangeError('array must be rectangular');}return [v.length,...c]; };
+const flatten=(v,o=[])=>{if(Array.isArray(v)||ArrayBuffer.isView(v))for(const x of v)flatten(x,o);else o.push(v);return o;};
+const stridesOf=s=>s.map((_,i)=>product(s.slice(i+1)));
+const coords=(i,s)=>{const st=stridesOf(s),c=[];for(let d=0;d<s.length;d++)c[d]=Math.floor(i/st[d])%s[d];return c;};
+const flatIndex=(c,s)=>c.reduce((n,x,i)=>n+x*stridesOf(s)[i],0);
+const nested=(a,s,offset={i:0})=>!s.length?a[offset.i++]:Array.from({length:s[0]},()=>nested(a,s.slice(1),offset));
+const dims=s=>{const a=Array.isArray(s)?[...s]:[s];if(a.some(x=>!Number.isInteger(x)||x<0))throw new RangeError('invalid shape');return a;};
+const normAxis=(a,n)=>{if(a===undefined||a===null)return null;a=a<0?a+n:a;if(!Number.isInteger(a)||a<0||a>=n)throw new RangeError('axis out of bounds');return a;};
+const bshape=(a,b)=>{const n=Math.max(a.length,b.length),s=[];for(let i=0;i<n;i++){const x=a[a.length-n+i]??1,y=b[b.length-n+i]??1;if(x!==y&&x!==1&&y!==1)throw new RangeError('operands could not be broadcast');s.push(Math.max(x,y));}return s;};
+const isSlice=x=>x&&typeof x==='object'&&!Array.isArray(x)&&!(x instanceof Date)&&!ArrayBuffer.isView(x);
+function sliceIndices(n,s={}){let step=s.step??1;if(!Number.isInteger(step)||step===0)throw new RangeError('slice step cannot be zero');let start=s.start??(step>0?0:n-1),stop=s.stop??(step>0?n:-1);if(start<0)start+=n;if(stop<0&&s.stop!==undefined)stop+=n;if(step>0){start=Math.max(0,Math.min(n,start));stop=Math.max(0,Math.min(n,stop));}else{start=Math.max(-1,Math.min(n-1,start));stop=Math.max(-1,Math.min(n-1,stop));}const a=[];if(step>0)for(let i=start;i<stop;i+=step)a.push(i);else for(let i=start;i>stop;i+=step)a.push(i);return a;}
 export class NDArray {
-  constructor(data, shape) {
-    const values = data instanceof Float64Array ? data : Float64Array.from(data, Number);
-    this.shape = Object.freeze([...shape]);
-    this.ndim = shape.length;
-    this.size = product(shape);
-    if (shape.some(x => !Number.isInteger(x) || x < 0) || values.length !== this.size) throw new RangeError('data length does not match shape');
-    this.data = values;
-  }
-  static array(value) { const shape = shapeOf(value); return new NDArray(flatten(value), shape); }
-  static from(value, shape) { return new NDArray(flatten(value), shape ?? [value.length]); }
-  static zeros(shape) { shape = dims(shape); return new NDArray(new Float64Array(product(shape)), shape); }
-  static ones(shape) { shape = dims(shape); return new NDArray(new Float64Array(product(shape)).fill(1), shape); }
-  static full(shape, fillValue) { shape = dims(shape); return new NDArray(new Float64Array(product(shape)).fill(Number(fillValue)), shape); }
-  static arange(start, stop, step = 1) {
-    if (stop === undefined) { stop = start; start = 0; }
-    if (!Number.isFinite(step) || step === 0) throw new RangeError('step must be finite and non-zero');
-    const n = Math.max(0, Math.ceil((stop - start) / step));
-    return new NDArray(Float64Array.from({ length: n }, (_, i) => start + i * step), [n]);
-  }
-  static linspace(start, stop, num = 50, endpoint = true) {
-    if (!Number.isInteger(num) || num < 0) throw new RangeError('num must be a non-negative integer');
-    const den = endpoint ? Math.max(1, num - 1) : Math.max(1, num);
-    return new NDArray(Float64Array.from({ length: num }, (_, i) => num === 1 ? start : start + (stop - start) * i / den), [num]);
-  }
-  static eye(n, m = n, k = 0) { const a = new Float64Array(n * m); for (let i = 0; i < n; i++) { const j = i + k; if (j >= 0 && j < m) a[i * m + j] = 1; } return new NDArray(a, [n, m]); }
-  toArray() { return nested(this.data, this.shape); }
-  tolist() { return this.toArray(); }
-  item() { if (this.size !== 1) throw new RangeError('item() requires exactly one element'); return this.data[0]; }
-  get(...indices) { if (indices.length !== this.ndim) throw new RangeError('one index is required per dimension'); const st = stridesOf(this.shape); let i = 0; indices.forEach((v, d) => { if (!Number.isInteger(v) || v < 0 || v >= this.shape[d]) throw new RangeError('index out of bounds'); i += v * st[d]; }); return this.data[i]; }
-  reshape(...requested) { let shape = requested.length === 1 && Array.isArray(requested[0]) ? [...requested[0]] : requested; const neg = shape.indexOf(-1); if (neg !== -1) { if (shape.lastIndexOf(-1) !== neg) throw new RangeError('only one inferred dimension is allowed'); const known = product(shape.filter(x => x !== -1)); if (!known || this.size % known) throw new RangeError('cannot reshape array'); shape[neg] = this.size / known; } if (product(shape) !== this.size) throw new RangeError('cannot reshape array'); return new NDArray(this.data.slice(), shape); }
-  transpose(...axes) { if (!axes.length) axes = this.shape.map((_, i) => this.ndim - 1 - i); if (axes.length === 1 && Array.isArray(axes[0])) axes = axes[0]; if (axes.length !== this.ndim || new Set(axes).size !== this.ndim || axes.some(x => !Number.isInteger(x) || x < 0 || x >= this.ndim)) throw new RangeError('invalid axes'); const shape = axes.map(i => this.shape[i]), out = new Float64Array(this.size); for (let i = 0; i < this.size; i++) { const old = coords(i, shape), c = Array(this.ndim); axes.forEach((axis, j) => c[axis] = old[j]); out[i] = this.data[flatIndex(c, this.shape)]; } return new NDArray(out, shape); }
-  sum(axis) { return reduce(this, axis, (a, b) => a + b, 0); }
-  mean(axis) { return reduce(this, axis, (a, b) => a + b, 0, true); }
-  min(axis) { return reduce(this, axis, Math.min, Infinity); }
-  max(axis) { return reduce(this, axis, Math.max, -Infinity); }
-  std(axis, ddof = 0) { return Math.sqrt(var_(this, axis, ddof)); }
-  map(fn) { return new NDArray(Float64Array.from(this.data, fn), this.shape); }
-  [Symbol.iterator]() { return this.toArray()[Symbol.iterator](); }
+ constructor(data,shape,options={}){const C=dtypeCtor(options.dtype??(ArrayBuffer.isView(data)?DTYPE_NAMES.get(data.constructor):'float64'));const values=data instanceof C?data:C.from(data??[]);this.data=values;this.shape=Object.freeze([...shape]);this.ndim=shape.length;this.size=product(shape);this.dtype=DTYPE_NAMES.get(C);this.strides=Object.freeze([...(options.strides??stridesOf(shape))]);this.offset=options.offset??0;this.isView=!!options.isView;if(shape.some(x=>!Number.isInteger(x)||x<0)||this.strides.length!==shape.length)throw new RangeError('invalid shape/strides');if(this.size){let lo=this.offset,hi=this.offset;for(let i=0;i<shape.length;i++){const d=(shape[i]-1)*this.strides[i];if(d<0)lo+=d;else hi+=d;}if(lo<0||hi>=values.length)throw new RangeError('view exceeds backing storage');}}
+ static array(v,options={}){return new NDArray(flatten(v),shapeOf(v),options);} static from(v,shape,options={}){return new NDArray(flatten(v),shape??[v.length],options);}
+ static zeros(s,dtype='float64'){s=dims(s);const C=dtypeCtor(dtype);return new NDArray(new C(product(s)),s,{dtype});} static ones(s,dtype='float64'){const a=NDArray.zeros(s,dtype);a.data.fill(1);return a;} static full(s,v,dtype='float64'){const a=NDArray.zeros(s,dtype);a.data.fill(v);return a;}
+ static arange(start,stop,step=1,dtype='float64'){if(stop===undefined){stop=start;start=0;}if(!Number.isFinite(step)||!step)throw new RangeError('step must be finite and non-zero');const n=Math.max(0,Math.ceil((stop-start)/step));return new NDArray(Float64Array.from({length:n},(_,i)=>start+i*step),[n],{dtype});}
+ static linspace(a,b,n=50,endpoint=true){if(!Number.isInteger(n)||n<0)throw new RangeError('invalid num');const den=endpoint?Math.max(1,n-1):Math.max(1,n);return new NDArray(Float64Array.from({length:n},(_,i)=>n===1?a:a+(b-a)*i/den),[n]);}
+ static eye(n,m=n,k=0,dtype='float64'){const a=NDArray.zeros([n,m],dtype);for(let i=0;i<n;i++){const j=i+k;if(j>=0&&j<m)a.set(i,j,1);}return a;}
+ _offset(c){if(c.length!==this.ndim)throw new RangeError('one index per dimension required');let o=this.offset;for(let d=0;d<c.length;d++){let x=c[d];if(!Number.isInteger(x))throw new TypeError('indices must be integers');if(x<0)x+=this.shape[d];if(x<0||x>=this.shape[d])throw new RangeError('index out of bounds');o+=x*this.strides[d];}return o;}
+ get(...c){return this.data[this._offset(c)];} set(...args){const v=args.pop();this.data[this._offset(args)]=v;return this;}
+ toArray(){const out=new Float64Array(this.size);for(let i=0;i<this.size;i++)out[i]=this._valueAtFlat(i);return nested(out,this.shape);} tolist(){return this.toArray();} item(){if(this.size!==1)throw new RangeError('item requires one element');return this._valueAtFlat(0);} _valueAtFlat(i){const c=coords(i,this.shape);return this.data[this.offset+c.reduce((n,x,d)=>n+x*this.strides[d],0)];}
+ copy(){const C=dtypeCtor(this.dtype),out=new C(this.size);for(let i=0;i<this.size;i++)out[i]=this._valueAtFlat(i);return new NDArray(out,this.shape,{dtype:this.dtype});}
+ reshape(...r){let s=r.length===1&&Array.isArray(r[0])?[...r[0]]:r;const neg=s.indexOf(-1);if(neg>=0){const known=product(s.filter(x=>x!==-1));if(s.lastIndexOf(-1)!==neg||!known||this.size%known)throw new RangeError('cannot reshape');s[neg]=this.size/known;}if(product(s)!==this.size)throw new RangeError('cannot reshape');const contiguous=this.strides.every((x,i)=>x===stridesOf(this.shape)[i]);const a=contiguous?this:new NDArray(this.copy().data,this.shape,{dtype:this.dtype});return new NDArray(a.data,s,{dtype:this.dtype,offset:a.offset,strides:stridesOf(s),isView:true});}
+ transpose(...axes){if(!axes.length)axes=this.shape.map((_,i)=>this.ndim-1-i);if(axes.length===1&&Array.isArray(axes[0]))axes=axes[0];if(axes.length!==this.ndim||new Set(axes).size!==this.ndim||axes.some(x=>!Number.isInteger(x)||x<0||x>=this.ndim))throw new RangeError('invalid axes');return new NDArray(this.data,axes.map(i=>this.shape[i]),{dtype:this.dtype,offset:this.offset,strides:axes.map(i=>this.strides[i]),isView:true});}
+ T(){return this.transpose();}
+ /** Basic slicing returns a shared-buffer view; advanced integer/boolean indexing returns a copy. */
+ slice(...selectors){while(selectors.length<this.ndim)selectors.push({});if(selectors.length!==this.ndim)throw new RangeError('too many indices');let off=this.offset,shape=[],strides=[],advanced=false,advancedValues=[];for(let d=0;d<this.ndim;d++){const q=selectors[d];if(Number.isInteger(q)){let x=q<0?q+this.shape[d]:q;if(x<0||x>=this.shape[d])throw new RangeError('index out of bounds');off+=x*this.strides[d];}else if(isSlice(q)||q==null){const ix=sliceIndices(this.shape[d],q??{});if(q&&q.indices){advanced=true;advancedValues.push(ix);}else{if(ix.length)off+=ix[0]*this.strides[d];shape.push(ix.length);strides.push(this.strides[d]*(q?.step??1));}}else if(Array.isArray(q)||ArrayBuffer.isView(q)){advanced=true;let ix=Array.from(q);if(ix.length&&ix.every(v=>typeof v==='boolean'))ix=ix.flatMap((v,i)=>v?[i]:[]);ix=ix.map(v=>{v=Number(v);if(v<0)v+=this.shape[d];if(!Number.isInteger(v)||v<0||v>=this.shape[d])throw new RangeError('index out of bounds');return v;});advancedValues.push(ix);}else throw new TypeError('unsupported index selector');}
+ if(advanced){if(selectors.filter(q=>Array.isArray(q)||ArrayBuffer.isView(q)).length!==1)throw new RangeError('only one advanced index axis is supported');const axis=selectors.findIndex(q=>Array.isArray(q)||ArrayBuffer.isView(q));const ix=advancedValues[0],outShape=this.shape.map((n,d)=>d===axis?ix.length:(Number.isInteger(selectors[d])?null:(isSlice(selectors[d])?sliceIndices(n,selectors[d]).length:n))).filter(x=>x!==null);const out=new Float64Array(product(outShape));for(let z=0;z<out.length;z++){const oc=coords(z,outShape),src=[];let p=0;for(let d=0;d<this.ndim;d++){const q=selectors[d];if(Number.isInteger(q))src.push(q);else if(d===axis)src.push(ix[oc[p++]]);else{const si=isSlice(q)?sliceIndices(this.shape[d],q):Array.from({length:this.shape[d]},(_,i)=>i);src.push(si[oc[p++]]);}}out[z]=this.get(...src);}return new NDArray(out,outShape,{dtype:this.dtype});}
+ return new NDArray(this.data,shape,{dtype:this.dtype,offset:off,strides,isView:true});}
+ take(indices,axis=0){const a=Array.from(indices),ax=normAxis(axis,this.ndim);const outShape=[...this.shape];outShape[ax]=a.length;const out=NDArray.zeros(outShape,this.dtype);for(let i=0;i<out.size;i++){const c=coords(i,outShape),src=[...c];src[ax]=a[c[ax]];out.data[i]=this.get(...src);}return out;}
+ astype(dtype){const C=dtypeCtor(dtype),o=new C(this.size);for(let i=0;i<this.size;i++)o[i]=this._valueAtFlat(i);return new NDArray(o,this.shape,{dtype});}
+ map(fn){const o=Float64Array.from({length:this.size},(_,i)=>fn(this._valueAtFlat(i),i));return new NDArray(o,this.shape);}
+ sum(axis){return reduce(this,axis,(a,b)=>a+b,0);} mean(axis){return reduce(this,axis,(a,b)=>a+b,0,true);} min(axis){return reduce(this,axis,Math.min,Infinity);} max(axis){return reduce(this,axis,Math.max,-Infinity);} std(axis,ddof=0){return Math.sqrt(var_(this,axis,ddof));}
+ [Symbol.iterator](){return this.toArray()[Symbol.iterator]();}
+ toNpy(){return encodeNPY(this);} static fromNpy(buffer){return decodeNPY(buffer);}
 }
-function dims(s) { const a = Array.isArray(s) ? s : [s]; if (a.some(x => !Number.isInteger(x) || x < 0)) throw new RangeError('invalid shape'); return a; }
-function reduce(a, axis, fn, initial, average = false) {
-  const ax = normalizeAxis(axis, a.ndim);
-  if (ax === null) { const v = a.data.reduce(fn, initial); return average ? v / a.size : v; }
-  const shape = a.shape.filter((_, i) => i !== ax), out = new Float64Array(product(shape)); out.fill(initial);
-  const count = a.shape[ax];
-  for (let i = 0; i < a.size; i++) { const c = coords(i, a.shape); c.splice(ax, 1); const j = shape.length ? flatIndex(c, shape) : 0; out[j] = fn(out[j], a.data[i]); }
-  if (average) for (let i = 0; i < out.length; i++) out[i] /= count;
-  return shape.length ? new NDArray(out, shape) : out[0];
-}
-function mapReduceStd(a, axis, mean, ddof) { const ax = normalizeAxis(axis, a.ndim), shape = a.shape.filter((_, i) => i !== ax), out = new Float64Array(product(shape)); for (let i = 0; i < a.size; i++) { const c = coords(i, a.shape), j = (c.splice(ax, 1), shape.length ? flatIndex(c, shape) : 0), d = a.data[i] - mean.data[j]; out[j] += d * d; } for (let i = 0; i < out.length; i++) out[i] = Math.sqrt(out[i] / (a.shape[ax] - ddof)); return shape.length ? new NDArray(out, shape) : out[0]; }
-export function asarray(x) { return x instanceof NDArray ? x : NDArray.array(x); }
-function binary(a, b, fn) { a = asarray(a); b = asarray(b); const shape = broadcastShape(a.shape, b.shape), out = new Float64Array(product(shape)); const sa = stridesOf(a.shape), sb = stridesOf(b.shape), padA = shape.length - a.ndim, padB = shape.length - b.ndim; for (let i = 0; i < out.length; i++) { const c = coords(i, shape); let ia = 0, ib = 0; for (let d = 0; d < shape.length; d++) { if (d >= padA && a.shape[d - padA] !== 1) ia += c[d] * sa[d - padA]; if (d >= padB && b.shape[d - padB] !== 1) ib += c[d] * sb[d - padB]; } out[i] = fn(a.data[ia], b.data[ib]); } return new NDArray(out, shape); }
-const unary = fn => x => asarray(x).map(fn);
-export const add = (a, b) => binary(a, b, (x, y) => x + y);
-export const subtract = (a, b) => binary(a, b, (x, y) => x - y);
-export const multiply = (a, b) => binary(a, b, (x, y) => x * y);
-export const divide = (a, b) => binary(a, b, (x, y) => x / y);
-export const power = (a, b) => binary(a, b, Math.pow);
-export const maximum = (a, b) => binary(a, b, Math.max);
-export const minimum = (a, b) => binary(a, b, Math.min);
-export const exp = unary(Math.exp), log = unary(Math.log), sqrt = unary(Math.sqrt), sin = unary(Math.sin), cos = unary(Math.cos), tan = unary(Math.tan), abs = unary(Math.abs), floor = unary(Math.floor), ceil = unary(Math.ceil), round = unary(Math.round), negative = unary(x => -x);
-export function dot(a, b) { return matmul(a, b); }
-export function matmul(a, b) { a = asarray(a); b = asarray(b); if (a.ndim !== 2 || b.ndim !== 2 || a.shape[1] !== b.shape[0]) throw new RangeError('matmul currently requires compatible 2-D arrays'); const [m, k] = a.shape, n = b.shape[1], out = new Float64Array(m * n); for (let i = 0; i < m; i++) for (let p = 0; p < k; p++) { const v = a.data[i * k + p]; for (let j = 0; j < n; j++) out[i * n + j] += v * b.data[p * n + j]; } return new NDArray(out, [m, n]); }
-export function sum(x, axis) { return asarray(x).sum(axis); }
-export function mean(x, axis) { return asarray(x).mean(axis); }
-export function std(x, axis, ddof = 0) { return asarray(x).std(axis, ddof); }
-export function min(x, axis) { return asarray(x).min(axis); }
-export function max(x, axis) { return asarray(x).max(axis); }
-export function array(x) { return NDArray.array(x); }
-export const zeros = shape => NDArray.zeros(shape), ones = shape => NDArray.ones(shape), full = (shape, value) => NDArray.full(shape, value), arange = (...args) => NDArray.arange(...args), linspace = (...args) => NDArray.linspace(...args), eye = (...args) => NDArray.eye(...args);
-
-// Additional NumPy-inspired conveniences.
-export const var_ = (x, axis, ddof = 0) => { const a=asarray(x); const m=a.mean(axis); if(axis==null){let s=0;for(const v of a.data)s+=(v-m)**2;return s/(a.size-ddof);} const ax=normalizeAxis(axis,a.ndim), sh=a.shape.filter((_,i)=>i!==ax), out=new Float64Array(product(sh)); for(let i=0;i<a.size;i++){const c=coords(i,a.shape),j=(c.splice(ax,1),sh.length?flatIndex(c,sh):0),mv=sh.length?m.data[j]:m;out[j]+=(a.data[i]-mv)**2;} for(let i=0;i<out.length;i++)out[i]/=a.shape[ax]-ddof;return sh.length?new NDArray(out,sh):out[0]; };
-export const prod = x => asarray(x).data.reduce((a,b)=>a*b,1);
-export const cumsum = x => {const a=asarray(x),o=new Float64Array(a.size);let s=0;for(let i=0;i<a.size;i++)o[i]=s+=a.data[i];return new NDArray(o,[a.size]);};
-export const diff = (x,n=1) => {let a=asarray(x);if(a.ndim!==1)throw new RangeError('diff currently supports 1-D arrays');for(let k=0;k<n;k++){const o=new Float64Array(Math.max(0,a.size-1));for(let i=0;i<o.length;i++)o[i]=a.data[i+1]-a.data[i];a=new NDArray(o,[o.length]);}return a;};
-export const clip = (x,lo,hi) => asarray(x).map(v=>Math.min(hi,Math.max(lo,v)));
-export const where = (condition,x,y) => {const c=asarray(condition),a=asarray(x),b=asarray(y),sh=broadcastShape(broadcastShape(c.shape,a.shape),b.shape);const out=new Float64Array(product(sh));const pick=(v,i)=>{const cs=coords(i,sh),st=stridesOf(v.shape),pad=sh.length-v.ndim;let ix=0;for(let d=0;d<v.ndim;d++)if(v.shape[d]!==1)ix+=cs[d+pad]*st[d];return v.data[ix];};for(let i=0;i<out.length;i++)out[i]=pick(pick(c,i)?a:b,i);return new NDArray(out,sh);};
-export const zerosLike = x => NDArray.zeros(asarray(x).shape), onesLike = x => NDArray.ones(asarray(x).shape);
-export const isfinite = unary(Number.isFinite), isnan = unary(Number.isNaN);
-export const all = x => asarray(x).data.every(Boolean), any = x => asarray(x).data.some(Boolean);
-export const argmax = x => {const a=asarray(x);if(!a.size)return -1;let k=0;for(let i=1;i<a.size;i++)if(a.data[i]>a.data[k])k=i;return k;};
-export const argmin = x => {const a=asarray(x);if(!a.size)return -1;let k=0;for(let i=1;i<a.size;i++)if(a.data[i]<a.data[k])k=i;return k;};
-export const quantile = (x,q) => {const a=Array.from(asarray(x).data).sort((u,v)=>u-v);if(q<0||q>1)throw new RangeError('q must be between 0 and 1');if(!a.length)return NaN;const p=(a.length-1)*q,i=Math.floor(p),f=p-i;return a[i]*(1-f)+a[Math.min(i+1,a.length-1)]*f;};
-export const percentile = (x,q) => quantile(x,q/100);
-export function concatenate(arrays,axis=0){const xs=arrays.map(asarray);if(!xs.length)throw new TypeError('need at least one array');const rank=xs[0].ndim,ax=normalizeAxis(axis,rank);if(ax===null)throw new RangeError('invalid axis');const sh=[...xs[0].shape];sh[ax]=0;for(const x of xs){if(x.ndim!==rank||x.shape.some((v,i)=>i!==ax&&v!==xs[0].shape[i]))throw new RangeError('array shapes do not match');sh[ax]+=x.shape[ax];}const out=new Float64Array(product(sh));let offset=0;for(const x of xs){const outer=product(sh.slice(0,ax)),inner=product(sh.slice(ax+1)),block=x.shape[ax]*inner;for(let o=0;o<outer;o++){out.set(x.data.subarray(o*block,(o+1)*block),o*sh[ax]*inner+offset*inner);}offset+=x.shape[ax];}return new NDArray(out,sh);}
-export const stack = (arrays,axis=0) => {const xs=arrays.map(asarray);if(!xs.length)throw new TypeError('need arrays');const base=xs[0].shape;if(xs.some(x=>x.shape.some((v,i)=>v!==base[i])||x.ndim!==base.length))throw new RangeError('all input arrays must have same shape');const ax=axis<0?axis+base.length+1:axis;if(ax<0||ax>base.length)throw new RangeError('axis out of bounds');const sh=[...base];sh.splice(ax,0,xs.length);const out=new Float64Array(product(sh));const inner=product(base.slice(ax)),outer=product(base.slice(0,ax));for(let o=0;o<outer;o++)for(let j=0;j<xs.length;j++)out.set(xs[j].data.subarray(o*inner,(o+1)*inner),(o*xs.length+j)*inner);return new NDArray(out,sh);};
-export const vstack = xs => concatenate(xs.map(x=>asarray(x).ndim===1?asarray(x).reshape(1,-1):x),0);
-export const hstack = xs => {const ys=xs.map(asarray);if(ys[0].ndim===1)return concatenate(ys,0);return concatenate(ys,1);};
-export function diag(x,k=0){const a=asarray(x);if(a.ndim===1){const n=a.size+Math.abs(k),o=new Float64Array(n*n);for(let i=0;i<a.size;i++){const r=k<0?i-k:i,c=k>0?i+k:i;o[r*n+c]=a.data[i];}return new NDArray(o,[n,n]);}if(a.ndim===2){const n=Math.max(0,Math.min(a.shape[0]+Math.min(k,0),a.shape[1]-Math.max(k,0))),o=new Float64Array(n);for(let i=0;i<n;i++)o[i]=a.data[(i+Math.max(0,-k))*a.shape[1]+i+Math.max(0,k)];return new NDArray(o,[n]);}throw new RangeError('diag expects 1-D or 2-D input');}
-export const trace = x => {const a=asarray(x);if(a.ndim!==2)throw new RangeError('trace expects 2-D input');let s=0;for(let i=0;i<Math.min(...a.shape);i++)s+=a.data[i*a.shape[1]+i];return s;};
-
-export const numpy = Object.freeze({ NDArray, array, asarray, zeros, ones, full, arange, linspace, eye, add, subtract, multiply, divide, power, maximum, minimum, exp, log, sqrt, sin, cos, tan, abs, floor, ceil, round, negative, sum, mean, std, var: var_, min, max, dot, matmul, prod, cumsum, diff, clip, where, zerosLike, onesLike, isfinite, isnan, all, any, argmax, argmin, quantile, percentile, concatenate, stack, vstack, hstack, diag, trace });
+function reduce(a,axis,fn,initial,avg=false){const ax=normAxis(axis,a.ndim);if(ax===null){let v=initial;for(let i=0;i<a.size;i++)v=fn(v,a._valueAtFlat(i));return avg?v/a.size:v;}const s=a.shape.filter((_,i)=>i!==ax),out=new Float64Array(product(s));out.fill(initial);for(let i=0;i<a.size;i++){const c=coords(i,a.shape),j=(c.splice(ax,1),s.length?flatIndex(c,s):0);out[j]=fn(out[j],a._valueAtFlat(i));}if(avg)for(let i=0;i<out.length;i++)out[i]/=a.shape[ax];return s.length?new NDArray(out,s):out[0];}
+export function asarray(x,dtype){return x instanceof NDArray?(dtype?x.astype(dtype):x):NDArray.array(x,{dtype});}
+function binary(a,b,fn){a=asarray(a);b=asarray(b);const s=bshape(a.shape,b.shape),o=new Float64Array(product(s));const padA=s.length-a.ndim,padB=s.length-b.ndim;for(let i=0;i<o.length;i++){const c=coords(i,s);let ia=a.offset,ib=b.offset;for(let d=0;d<s.length;d++){if(d>=padA&&a.shape[d-padA]!==1)ia+=c[d]*a.strides[d-padA];if(d>=padB&&b.shape[d-padB]!==1)ib+=c[d]*b.strides[d-padB];}o[i]=fn(a.data[ia],b.data[ib]);}return new NDArray(o,s);}
+const unary=fn=>x=>asarray(x).map(fn);
+export const add=(a,b)=>binary(a,b,(x,y)=>x+y),subtract=(a,b)=>binary(a,b,(x,y)=>x-y),multiply=(a,b)=>binary(a,b,(x,y)=>x*y),divide=(a,b)=>binary(a,b,(x,y)=>x/y),power=(a,b)=>binary(a,b,Math.pow),maximum=(a,b)=>binary(a,b,Math.max),minimum=(a,b)=>binary(a,b,Math.min);
+export const exp=unary(Math.exp),log=unary(Math.log),sqrt=unary(Math.sqrt),sin=unary(Math.sin),cos=unary(Math.cos),tan=unary(Math.tan),abs=unary(Math.abs),floor=unary(Math.floor),ceil=unary(Math.ceil),round=unary(Math.round),negative=unary(x=>-x);
+export const sum=(x,a)=>asarray(x).sum(a),mean=(x,a)=>asarray(x).mean(a),std=(x,a,d)=>asarray(x).std(a,d),min=(x,a)=>asarray(x).min(a),max=(x,a)=>asarray(x).max(a);
+export const array=(x,o)=>NDArray.array(x,o),zeros=(s,d)=>NDArray.zeros(s,d),ones=(s,d)=>NDArray.ones(s,d),full=(s,v,d)=>NDArray.full(s,v,d),arange=(...a)=>NDArray.arange(...a),linspace=(...a)=>NDArray.linspace(...a),eye=(...a)=>NDArray.eye(...a);
+export const var_=(x,axis,ddof=0)=>{const a=asarray(x),m=a.mean(axis);if(axis==null){let s=0;for(let i=0;i<a.size;i++)s+=(a._valueAtFlat(i)-m)**2;return s/(a.size-ddof);}const ax=normAxis(axis,a.ndim),sh=a.shape.filter((_,i)=>i!==ax),o=new Float64Array(product(sh));for(let i=0;i<a.size;i++){const c=coords(i,a.shape),j=(c.splice(ax,1),sh.length?flatIndex(c,sh):0),mv=sh.length?m._valueAtFlat(j):m;o[j]+=(a._valueAtFlat(i)-mv)**2;}for(let i=0;i<o.length;i++)o[i]/=a.shape[ax]-ddof;return sh.length?new NDArray(o,sh):o[0];};
+export const prod=x=>{const a=asarray(x);let p=1;for(let i=0;i<a.size;i++)p*=a._valueAtFlat(i);return p;};
+export const cumsum=x=>{const a=asarray(x),o=new Float64Array(a.size);let s=0;for(let i=0;i<a.size;i++)o[i]=s+=a._valueAtFlat(i);return new NDArray(o,[a.size]);};
+export const diff=(x,n=1)=>{let a=asarray(x);if(a.ndim!==1)throw new RangeError('diff currently supports 1-D');for(let k=0;k<n;k++){const o=new Float64Array(Math.max(0,a.size-1));for(let i=0;i<o.length;i++)o[i]=a.get(i+1)-a.get(i);a=new NDArray(o,[o.length]);}return a;};
+export const clip=(x,l,h)=>asarray(x).map(v=>Math.min(h,Math.max(l,v)));
+export const where=(c,x,y)=>{const cc=asarray(c),a=asarray(x),b=asarray(y),s=bshape(bshape(cc.shape,a.shape),b.shape),o=new Float64Array(product(s));const at=(v,co)=>{const pad=s.length-v.ndim;let k=v.offset;for(let d=0;d<v.ndim;d++)if(v.shape[d]!==1)k+=co[d+pad]*v.strides[d];return v.data[k];};for(let i=0;i<o.length;i++){const co=coords(i,s);o[i]=at(at(cc,co)?a:b,co);}return new NDArray(o,s);};
+export const zerosLike=x=>zeros(asarray(x).shape,asarray(x).dtype),onesLike=x=>ones(asarray(x).shape,asarray(x).dtype),isfinite=unary(Number.isFinite),isnan=unary(Number.isNaN),all=x=>{const a=asarray(x);for(let i=0;i<a.size;i++)if(!a._valueAtFlat(i))return false;return true;},any=x=>{const a=asarray(x);for(let i=0;i<a.size;i++)if(a._valueAtFlat(i))return true;return false;};
+export const argmax=x=>{const a=asarray(x);let k=-1;for(let i=0;i<a.size;i++)if(k<0||a._valueAtFlat(i)>a._valueAtFlat(k))k=i;return k;},argmin=x=>{const a=asarray(x);let k=-1;for(let i=0;i<a.size;i++)if(k<0||a._valueAtFlat(i)<a._valueAtFlat(k))k=i;return k;};
+export const quantile=(x,q)=>{const a=Array.from(asarray(x).data).sort((u,v)=>u-v);if(q<0||q>1)throw new RangeError('q must be in [0,1]');if(!a.length)return NaN;const p=(a.length-1)*q,i=Math.floor(p),f=p-i;return a[i]*(1-f)+a[Math.min(i+1,a.length-1)]*f;},percentile=(x,q)=>quantile(x,q/100);
+export function concatenate(arrays,axis=0){const xs=arrays.map(asarray);if(!xs.length)throw new TypeError('need arrays');const r=xs[0].ndim,ax=normAxis(axis,r),s=[...xs[0].shape];s[ax]=0;for(const a of xs){if(a.ndim!==r||a.shape.some((v,i)=>i!==ax&&v!==xs[0].shape[i]))throw new RangeError('shape mismatch');s[ax]+=a.shape[ax];}const o=new Float64Array(product(s));let off=0;const inner=product(s.slice(ax+1)),outer=product(s.slice(0,ax));for(const a of xs){for(let z=0;z<outer;z++)for(let j=0;j<a.shape[ax]*inner;j++){const c=[...Array(r).keys()].map(d=>0);let q=z;for(let d=ax-1;d>=0;d--){c[d]=q%s[d];q=Math.floor(q/s[d]);}c[ax]=Math.floor(j/inner);let t=j%inner;for(let d=r-1;d>ax;d--){c[d]=t%s[d];t=Math.floor(t/s[d]);}o[flatIndex(c.map((v,d)=>d===ax?v+off:v),s)]=a.get(...c);}off+=a.shape[ax];}return new NDArray(o,s);}
+export const stack=(xs,axis=0)=>{const a=xs.map(x=>asarray(x)),r=a[0].ndim,ax=axis<0?axis+r+1:axis;if(a.some(x=>x.shape.some((v,i)=>v!==a[0].shape[i])))throw new RangeError('shape mismatch');const s=[...a[0].shape];s.splice(ax,0,a.length);const o=new Float64Array(product(s));for(let i=0;i<a.length;i++){const c=[...s.keys()];for(let j=0;j<a[i].size;j++){const co=coords(j,a[i].shape);co.splice(ax,0,i);o[flatIndex(co,s)]=a[i]._valueAtFlat(j);}}return new NDArray(o,s);};
+export const vstack=xs=>concatenate(xs.map(x=>asarray(x).ndim===1?asarray(x).reshape(1,-1):x),0),hstack=xs=>asarray(xs[0]).ndim===1?concatenate(xs,0):concatenate(xs,1);
+export function diag(x,k=0){const a=asarray(x);if(a.ndim===1){const n=a.size+Math.abs(k),o=zeros([n,n]);for(let i=0;i<a.size;i++)o.set(k<0?i-k:i,k>0?i+k:i,a._valueAtFlat(i));return o;}if(a.ndim===2){const n=Math.max(0,Math.min(a.shape[0]+Math.min(k,0),a.shape[1]-Math.max(k,0))),o=zeros([n]);for(let i=0;i<n;i++)o.set(i,a.get(i+Math.max(0,-k),i+Math.max(0,k)));return o;}throw new RangeError('diag expects 1-D or 2-D');}
+export const trace=x=>{const a=asarray(x);if(a.ndim!==2)throw new RangeError('trace expects 2-D');let s=0;for(let i=0;i<Math.min(...a.shape);i++)s+=a.get(i,i);return s;};
+/** NumPy matmul semantics for vectors, matrices and broadcasted N-D batches. */
+export function matmul(aa,bb){let a=asarray(aa),b=asarray(bb);if(!a.ndim||!b.ndim)throw new RangeError('matmul operands must have at least one dimension');const av=a.ndim===1,bv=b.ndim===1;if(av)a=a.reshape(1,a.shape[0]);if(bv)b=b.reshape(b.shape[0],1);const [m,k]=a.shape.slice(-2),[kb,n]=b.shape.slice(-2);if(k!==kb)throw new RangeError('matmul core dimensions mismatch');if(a.ndim===2&&b.ndim===2){const fast=acceleratedGemm({a:Float64Array.from(a.copy().data),b:Float64Array.from(b.copy().data),m,n,k,alpha:1,beta:0});if(fast&&fast.length===m*n)return new NDArray(fast,[m,n]);}const ba=a.shape.slice(0,-2),bbat=b.shape.slice(0,-2),batch=bshape(ba,bbat),outShape=[...batch,...(av?[]:[m]),...(bv?[]:[n])],batchN=product(batch),o=new Float64Array(batchN*m*n);const offset=(arr,bc)=>{const pad=batch.length-(arr.length-2);let z=arr.offset;for(let d=0;d<arr.length-2;d++)if(arr.shape[d]!==1)z+=bc[d+pad]*arr.strides[d];return z;};for(let q=0;q<batchN;q++){const bc=coords(q,batch),oa=offset(a,bc),ob=offset(b,bc);for(let i=0;i<m;i++)for(let p=0;p<k;p++){const x=a.data[oa+i*a.strides[a.ndim-2]+p*a.strides[a.ndim-1]];for(let j=0;j<n;j++)o[q*m*n+i*n+j]+=x*b.data[ob+p*b.strides[b.ndim-2]+j*b.strides[b.ndim-1]];}}const out=new NDArray(o,[...batch,m,n]);return outShape.length?out.reshape(outShape):out.item();}
+export const dot=matmul;
+/** Einstein summation for explicit labels, two operands, no ellipsis. */
+export function einsum(spec,...operands){const [lhs,rhs]=String(spec).replaceAll(' ','').split('->'),terms=lhs.split(',');if(terms.length!==operands.length||operands.length<1||operands.length>2)throw new RangeError('einsum supports one or two operands');const arrays=operands.map(x=>asarray(x)),labels=terms.map((t,i)=>{if(t.length!==arrays[i].ndim)throw new RangeError('subscript rank mismatch');return [...t];}),out=rhs===undefined?null:[...rhs],dimsByLabel=new Map();labels.forEach((ls,i)=>ls.forEach((l,d)=>{const n=arrays[i].shape[d];if(dimsByLabel.has(l)&&dimsByLabel.get(l)!==n)throw new RangeError('dimension mismatch');dimsByLabel.set(l,n);}));const counts=new Map();labels.flat().forEach(l=>counts.set(l,(counts.get(l)||0)+1));const output=out??[...dimsByLabel.keys()].filter(l=>counts.get(l)===1),all=[...new Set(labels.flat())],os=output.map(l=>dimsByLabel.get(l)),red=all.filter(l=>!output.includes(l)),rs=red.map(l=>dimsByLabel.get(l)),result=zeros(os.length?os:[]);const total=product(os),rtotal=product(rs);for(let oi=0;oi<total;oi++){const oc=coords(oi,os),map={};output.forEach((l,j)=>map[l]=oc[j]);let sum=0;for(let ri=0;ri<rtotal;ri++){const rc=coords(ri,rs);red.forEach((l,j)=>map[l]=rc[j]);let v=1;arrays.forEach((a,i)=>{const ix=labels[i].map(l=>map[l]);v*=a.get(...ix);});sum+=v;}if(os.length)result.data[oi]=sum;else result.data[0]=sum;}return os.length?result:result.item();}
+/** Deterministic PCG-style small PRNG; pass seed for reproducibility. */
+export class Random {constructor(seed=Date.now()){this.state=BigInt.asUintN(64,(BigInt(seed)||1n)+0x9e3779b97f4a7c15n);this._u32();} _u32(){const old=this.state;this.state=BigInt.asUintN(64,old*6364136223846793005n+1442695040888963407n);const x=Number(BigInt.asUintN(32,((old>>18n)^old)>>27n));const r=Number(old>>59n)&31;return ((x>>>r)|(x<<((-r)&31)))>>>0;} random(shape=[]){const s=dims(shape),n=product(s),o=new Float64Array(n);for(let i=0;i<n;i++)o[i]=this._u32()/4294967296;return new NDArray(o,s);} uniform(low=0,high=1,shape=[]){return this.random(shape).map(x=>low+(high-low)*x);} normal(mean=0,std=1,shape=[]){const s=dims(shape),o=new Float64Array(product(s));for(let i=0;i<o.length;i+=2){const u=Math.max(Number.EPSILON,this._u32()/4294967296),v=this._u32()/4294967296,r=Math.sqrt(-2*Math.log(u));o[i]=mean+std*r*Math.cos(2*Math.PI*v);if(i+1<o.length)o[i+1]=mean+std*r*Math.sin(2*Math.PI*v);}return new NDArray(o,s);} integers(low,high,shape=[]){return this.random(shape).map(x=>Math.floor(low+x*(high-low))).astype('int32');} choice(a,size=[]){const vals=a instanceof NDArray?Array.from(a.data):Array.from(a),ix=this.integers(0,vals.length,size);return ix.map(i=>vals[i]);} permutation(n){const a=Array.from({length:n},(_,i)=>i);for(let i=n-1;i>0;i--){const j=this._u32()%(i+1);[a[i],a[j]]=[a[j],a[i]];}return a;} }
+export const random=new Random(),default_rng=seed=>new Random(seed);
+/** NumPy .npy v1 little-endian serializer/parser (supported primitive dtypes). */
+export function encodeNPY(a){a=asarray(a).copy();const descr={float64:'<f8',float32:'<f4',int32:'<i4',uint32:'<u4',int16:'<i2',uint16:'<u2',int8:'|i1',uint8:'|u1',bool:'|b1'}[a.dtype];const header=`{'descr': '${descr}', 'fortran_order': False, 'shape': (${a.shape.join(', ')}${a.ndim===1?',':''}), }`;const pad=(16-((10+header.length+1)%16))%16,h=header+' '.repeat(pad)+'\n',bytes=new TextEncoder().encode(h),out=new Uint8Array(10+bytes.length+a.data.byteLength);out.set([0x93,0x4e,0x55,0x4d,0x50,0x59,1,0],0);new DataView(out.buffer).setUint16(8,bytes.length,true);out.set(bytes,10);out.set(new Uint8Array(a.data.buffer,a.data.byteOffset,a.data.byteLength),10+bytes.length);return out;}
+export function decodeNPY(input){const b=input instanceof Uint8Array?input:new Uint8Array(input);if(String.fromCharCode(...b.slice(1,6))!=='NUMPY')throw new TypeError('invalid NPY');const v=b[6],dv=new DataView(b.buffer,b.byteOffset,b.byteLength),hlen=v===1?dv.getUint16(8,true):dv.getUint32(8,true),start=v===1?10:12,head=new TextDecoder().decode(b.slice(start,start+hlen)),descr=head.match(/'descr':\s*'([^']+)'/)?.[1],shapeText=head.match(/'shape':\s*\(([^)]*)\)/)?.[1],fortran=/['\"]fortran_order['\"]\s*:\s*True/.test(head);if(!descr||shapeText===undefined)throw new TypeError('unsupported NPY header');const shape=shapeText.split(',').map(x=>x.trim()).filter(Boolean).map(Number),map={'<f8':'float64','|f8':'float64','=f8':'float64','>f8':'float64','<f4':'float32','>f4':'float32','<i4':'int32','>i4':'int32','<u4':'uint32','>u4':'uint32','<i2':'int16','>i2':'int16','<u2':'uint16','>u2':'uint16','|i1':'int8','|u1':'uint8','|b1':'bool'};const dtype=map[descr];if(!dtype)throw new TypeError(`unsupported NPY dtype ${descr}`);const C=dtypeCtor(dtype),n=product(shape),src=b.slice(start+hlen,start+hlen+n*C.BYTES_PER_ELEMENT),big=descr.startsWith('>');let values;if(big&&C.BYTES_PER_ELEMENT>1){const view=new DataView(src.buffer,src.byteOffset,src.byteLength);values=new C(n);const getters={float64:'getFloat64',float32:'getFloat32',int32:'getInt32',uint32:'getUint32',int16:'getInt16',uint16:'getUint16'};for(let i=0;i<n;i++)values[i]=view[getters[dtype]](i*C.BYTES_PER_ELEMENT,false);}else values=new C(src.slice().buffer);if(fortran&&shape.length>1){const out=new C(n),st=stridesOf(shape);for(let i=0;i<n;i++){const c=coords(i,shape);let f=0,m=1;for(let d=0;d<shape.length;d++){f+=c[d]*m;m*=shape[d];}out[i]=values[f];}values=out;}return new NDArray(values,shape,{dtype});}
+export const numpy=Object.freeze({NDArray,array,asarray,zeros,ones,full,arange,linspace,eye,add,subtract,multiply,divide,power,maximum,minimum,exp,log,sqrt,sin,cos,tan,abs,floor,ceil,round,negative,sum,mean,std,var:var_,min,max,dot,matmul,einsum,prod,cumsum,diff,clip,where,zerosLike,onesLike,isfinite,isnan,all,any,argmax,argmin,quantile,percentile,concatenate,stack,vstack,hstack,diag,trace,random,default_rng,encodeNPY,decodeNPY});
 export default numpy;

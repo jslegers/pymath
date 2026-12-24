@@ -28,3 +28,9 @@ Notable changes to pymath are documented here.
 - Expanded the NumPy-inspired array API with variance, product, cumulative sums, differences, clipping, conditional selection, stacking/concatenation, diagonal/trace, quantiles, finite checks, and boolean reductions.
 - Added a lightweight pandas-inspired `Series` and `DataFrame` module with selection, filtering, sorting, descriptive summaries, group-by aggregations, CSV import/export, concatenation, and equi-joins.
 - Added `pymath/pandas` and `pymath/dataframe` package subpath exports and expanded automated tests.
+
+### Expanded scientific and tabular APIs
+
+- Added typed `NDArray` storage (`float64`, `float32`, integer widths and boolean), shared-buffer basic slices/transpose/compatible reshape, one-axis advanced indexing, N-D broadcasted `matmul`, explicit-label `einsum`, seeded random generators and NumPy `.npy` v1 serialization.
+- Reworked DataFrame storage to column vectors and added missing-value operations, date accessors, fixed-duration resampling, rolling windows, pivot tables, multi-key joins and streaming CSV/JSON/Arrow-columnar interchange helpers.
+- Added optional BLAS/SIMD adapter hooks, a Rust/WASM matrix kernel with a `simd128` implementation, JSON serialization helpers and an optional Apache Arrow IPC bridge.
