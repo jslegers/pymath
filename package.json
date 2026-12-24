@@ -32,6 +32,9 @@
     "oracle": "python tests/python/cpython-oracle.py",
     "test:node": "node --test tests/node/*.test.js",
     "test:browser": "playwright test",
+    "test:browser:all": "playwright test --project=chromium --project=firefox --project=edge",
+    "test:browser:firefox": "playwright test --project=firefox",
+    "test:browser:edge": "playwright test --project=edge",
     "ci": "npm test && npm run test:browser && npm run check && npm run check:cpython && npm run oracle"
   },
   "devDependencies": {
