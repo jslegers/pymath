@@ -47,3 +47,6 @@ const api = {
 };
 
 export default Object.freeze(api);
+
+export { SharedStorage, createSharedColumnView, normalizeDtype, promoteDtypes, DTYPES, DTYPE_BYTES } from "./science/storage.js";
+export { apiParity, io, seriesToNDArray, dataframeToNDArray, ndarrayToDataFrame } from "./compat.js";

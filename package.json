@@ -18,13 +18,15 @@
     "./dataframe": "./src/science/dataframe.js",
     "./serialization": "./src/science/serialization.js",
     "./performance": "./src/science/performance.js",
-    "./arrow": "./src/science/arrow.js"
+    "./arrow": "./src/science/arrow.js",
+    "./storage": "./src/science/storage.js",
+    "./compat": "./src/compat.js"
   },
   "scripts": {
     "test": "node --test",
     "bench": "node benchmarks/run.js",
     "build:wasm": "wasm-pack build rust --target web --out-dir ../src/wasm/pkg --release",
-    "check": "node --check src/science/ndarray.js && node --check src/science/dataframe.js && node --check src/science/performance.js && node --check src/science/serialization.js && node --check src/science/arrow.js && node --check src/index.js && node --check src/node/index.js && node --check src/node/worker-pool.js && node --check src/node/compute-worker.js && node --check src/runtime/worker-pool.js && node --check src/workers/compute-worker.js && node --check src/wasm/backend.js && node --check src/core/integer.js && node --check src/core/floating.js && node --check src/core/python-math.js && node --check src/science/matrix.js && node --check src/science/complex.js && node --check src/science/integration.js && node --check src/science/interpolation.js && node --check src/science/statistics.js && node --check src/science/fft.js && node --check tests/browser/browser.spec.js && node --check playwright.config.js && node --check scripts/serve-browser-tests.js",
+    "check": "node --check src/science/ndarray.js && node --check src/science/dataframe.js && node --check src/science/performance.js && node --check src/science/serialization.js && node --check src/science/arrow.js && node --check src/index.js && node --check src/node/index.js && node --check src/node/worker-pool.js && node --check src/node/compute-worker.js && node --check src/runtime/worker-pool.js && node --check src/workers/compute-worker.js && node --check src/wasm/backend.js && node --check src/core/integer.js && node --check src/core/floating.js && node --check src/core/python-math.js && node --check src/science/matrix.js && node --check src/science/complex.js && node --check src/science/integration.js && node --check src/science/interpolation.js && node --check src/science/statistics.js && node --check src/science/fft.js && node --check tests/browser/browser.spec.js && node --check playwright.config.js && node --check scripts/serve-browser-tests.js && node --check src/science/storage.js && node --check src/compat.js",
     "check:cpython": "python scripts/check-cpython-api.py",
     "oracle": "python tests/python/cpython-oracle.py",
     "test:node": "node --test tests/node/*.test.js",
