@@ -51,9 +51,10 @@ jobs:
       - name: Install dependencies
         run: npm install
       - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps chromium firefox
+        npx playwright install msedge || true
       - name: Run browser tests
-        run: npm run test:browser
+        run: npm run test:browser:all
 
   wasm-build:
     name: Optional Rust/WebAssembly kernels
