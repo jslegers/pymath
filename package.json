@@ -1,6 +1,6 @@
 {
   "name": "pymath",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": false,
   "type": "module",
   "description": "A cross-platform JavaScript numerical toolkit with browser and Node.js worker support and an optional Rust/WebAssembly backend.",
@@ -33,7 +33,7 @@
     "bench": "node benchmarks/run.js",
     "build:wasm": "wasm-pack build rust --target web --out-dir ../src/wasm/pkg --release",
     "build:wasm:simd": "RUSTFLAGS=\"-C target-feature=+simd128\" wasm-pack build rust --target web --out-dir ../src/wasm/pkg --release",
-    "check": "node --check src/science/webgpu.js && node --check src/science/out_of_core.js && node --check src/science/ndarray.js && node --check src/science/dataframe.js && node --check src/science/performance.js && node --check src/science/serialization.js && node --check src/science/arrow.js && node --check src/index.js && node --check src/node/index.js && node --check src/node/worker-pool.js && node --check src/node/compute-worker.js && node --check src/runtime/worker-pool.js && node --check src/workers/compute-worker.js && node --check src/wasm/backend.js && node --check src/core/integer.js && node --check src/core/floating.js && node --check src/core/python-math.js && node --check src/science/matrix.js && node --check src/science/complex.js && node --check src/science/integration.js && node --check src/science/interpolation.js && node --check src/science/statistics.js && node --check src/science/fft.js && node --check tests/browser/browser.spec.js && node --check playwright.config.js && node --check scripts/serve-browser-tests.js && node --check src/science/storage.js && node --check src/compat.js && node --check tests/v12-features.test.js && node --check scripts/differential-check.js",
+    "check": "node --check src/science/webgpu.js && node --check src/science/out_of_core.js && node --check src/science/ndarray.js && node --check src/science/dataframe.js && node --check src/science/performance.js && node --check src/science/serialization.js && node --check src/science/arrow.js && node --check src/index.js && node --check src/node/index.js && node --check src/node/worker-pool.js && node --check src/node/compute-worker.js && node --check src/runtime/worker-pool.js && node --check src/workers/compute-worker.js && node --check src/wasm/backend.js && node --check src/core/integer.js && node --check src/core/floating.js && node --check src/core/python-math.js && node --check src/science/matrix.js && node --check src/science/complex.js && node --check src/science/integration.js && node --check src/science/interpolation.js && node --check src/science/statistics.js && node --check src/science/fft.js && node --check tests/browser/browser.spec.js && node --check playwright.config.js && node --check scripts/serve-browser-tests.js && node --check src/science/storage.js && node --check src/compat.js && node --check tests/v12-features.test.js && node --check scripts/differential-check.js && node --check src/runtime/adaptive.js && node --check tests/production-v13.test.js && node --check scripts/differential-check.js",
     "check:cpython": "python scripts/check-cpython-api.py",
     "oracle": "python tests/python/cpython-oracle.py",
     "test:node": "node --test tests/node/*.test.js",

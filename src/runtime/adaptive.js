@@ -19,3 +19,18 @@ export async function selectBackend(candidates, workload, { warmup = 2, rounds =
   const ok = results.filter(x => Number.isFinite(x.medianMs)).sort((a, b) => a.medianMs - b.medianMs);
   return { selected: ok[0]?.name ?? null, results };
 }
+
+/** Deterministic capability/size-based backend policy; benchmark selectBackend for machine-specific tuning. */
+export function chooseExecutionBackend({ size = 0, gpuAvailable = false, wasmAvailable = false, workerAvailable = false, gpuMinSize = 1_000_000, wasmMinSize = 16_384, workerMinSize = 100_000, prefer = 'auto' } = {}) {
+  if (!Number.isFinite(size) || size < 0) throw new RangeError('size must be non-negative');
+  if (!['auto','cpu','gpu','wasm','workers'].includes(prefer)) throw new TypeError('invalid backend preference');
+  if (prefer !== 'auto') {
+    const available = { cpu: true, gpu: gpuAvailable, wasm: wasmAvailable, workers: workerAvailable };
+    if (!available[prefer]) throw new Error(`requested ${prefer} backend is unavailable`);
+    return Object.freeze({ backend: prefer, reason: 'explicit preference' });
+  }
+  if (gpuAvailable && size >= gpuMinSize) return Object.freeze({ backend: 'gpu', reason: 'GPU available and workload exceeds transfer/amortization threshold' });
+  if (wasmAvailable && size >= wasmMinSize) return Object.freeze({ backend: 'wasm', reason: 'WASM kernel available for numerical workload' });
+  if (workerAvailable && size >= workerMinSize) return Object.freeze({ backend: 'workers', reason: 'workload large enough to amortize worker scheduling' });
+  return Object.freeze({ backend: 'cpu', reason: 'small workload or no accelerated backend available' });
+}

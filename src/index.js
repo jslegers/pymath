@@ -7,7 +7,7 @@ export { Matrix } from "./science/matrix.js";
 export { DataFrame, Series, readCSV, concat as concatDataFrames, merge as mergeDataFrames, mergeAsOf, MultiIndex, pandas } from "./science/dataframe.js";
 export { registerAccelerationBackend, clearAccelerationBackends, getAccelerationInfo } from './science/performance.js';
 export * as serialization from './science/serialization.js';
-export { toArrowIPC, fromArrowIPC } from './science/arrow.js';
+export { toArrowIPC, fromArrowIPC, toArrowIPCChunks, fromArrowIPCChunks } from './science/arrow.js';
 export { NDArray, array, asarray, zeros, ones, full, arange, linspace, eye, add, subtract, multiply, divide, power, maximum, minimum, exp as arrayExp, log as arrayLog, sqrt as arraySqrt, sin as arraySin, cos as arrayCos, tan as arrayTan, abs as arrayAbs, floor as arrayFloor, ceil as arrayCeil, round as arrayRound, negative, sum, mean, std, min, max, dot, matmul, numpy, var_, prod, cumsum, diff, clip, where, zerosLike, onesLike, isfinite, isnan, all, any, argmax, argmin, quantile, percentile, concatenate, stack, vstack, hstack, diag, trace, einsum, random, default_rng, Random, encodeNPY, decodeNPY } from "./science/ndarray.js";
 export { default as np } from "./science/ndarray.js";
 export { Complex } from "./science/complex.js";
@@ -16,8 +16,8 @@ export { linear, linearTable, cubicHermite } from "./science/interpolation.js";
 export * as statistics from "./science/statistics.js";
 export { fft, ifft, rfft, irfft, fftfreq, fft2 } from "./science/fft.js";
 export { MaskedArray, maskedArray, take, put, linalg } from './science/advanced.js';
-export { memoryPool, registerWasmKernels, runKernel, parallelMap, distributedMap, blockedGemm, LazyArray } from './science/performance.js';
-export { selectBackend } from "./runtime/adaptive.js";
+export { memoryPool, registerWasmKernels, runKernel, parallelMap, distributedMap, distributedGroupBy, blockedGemm, LazyArray } from './science/performance.js';
+export { selectBackend, chooseExecutionBackend } from "./runtime/adaptive.js";
 export { WorkerPool } from "./runtime/worker-pool.js";
 
 export const e = Math.E;
@@ -57,6 +57,6 @@ export { sharedStorageToNDArray, dataFrameFromSharedColumns, summarizeSharedColu
 export * as files from "./io/files.js";
 export { sort, argsort, unique, squeeze, expandDims, flatten, ravel, repeat, tile, flip, roll, nonzero, countNonzero, cumprod, median, isclose, allclose, arrayEqual, outer, inner, cross } from "./science/ndarray.js";
 
-export { webgpuMatmul, createWebGPUDevice } from './science/webgpu.js';
+export { webgpuMatmul, webgpuFFT, createGPUResidentBuffer, createWebGPUDevice } from './science/webgpu.js';
 export { readCSVChunks, writeCSVChunks } from './science/out_of_core.js';
 export { Categorical } from './science/dataframe.js';

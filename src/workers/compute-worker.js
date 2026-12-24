@@ -9,6 +9,15 @@ self.onmessage = async e => {
       result = await hypotBatch(values);
     } else if (operation === "polynomialBatch") {
       result = await polynomialBatch(coefficients, xs);
+    } else if (operation === "groupByPartial") {
+      const groups = new Map();
+      for (const row of values ?? []) {
+        const key = (e.data.keys ?? []).map(k => row[k]), id = JSON.stringify(key);
+        let g = groups.get(id);
+        if (!g) { g = { key, metrics: {} }; for (const [col, ops] of Object.entries(e.data.aggregations ?? {})) for (const op of (Array.isArray(ops) ? ops : [ops])) g.metrics[`${col}:${op}`] = { sum: 0, count: 0, min: Infinity, max: -Infinity }; groups.set(id, g); }
+        for (const [col, ops] of Object.entries(e.data.aggregations ?? {})) { const v=row[col]; if(v==null||!Number.isFinite(Number(v)))continue; for(const op of(Array.isArray(ops)?ops:[ops])){const m=g.metrics[`${col}:${op}`],n=Number(v);m.sum+=n;m.count++;m.min=Math.min(m.min,n);m.max=Math.max(m.max,n);} }
+      }
+      result = [...groups.values()];
     } else {
       throw new Error("unknown operation");
     }

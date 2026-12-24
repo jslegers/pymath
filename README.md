@@ -46,7 +46,7 @@ Arrays are dense, row-major typed-array values. `float64` is the default; `float
 
 - Construction: `array`, `asarray`, `zeros`, `ones`, `full`, `eye`, `arange`, `linspace`
 - Shape operations: `shape`, `ndim`, `size`, `reshape`, `transpose`/`T`, `toArray`, `tolist`, `item`, `copy`, `astype`
-- Indexing: `get`/`set`, `slice` with `{ start, stop, step }` selectors, integer and boolean index arrays via `slice`; basic slices, transpose and compatible reshapes share storage, while advanced indexing copies
+- Indexing: `get`/`set`, `slice` with `{ start, stop, step }` selectors, plus `getitem()` for mixed integer-array indexing, broadcasted advanced indices, one-dimensional boolean masks, ellipsis and newaxis; basic slices share storage while advanced indexing copies
 - Broadcasting and elementwise operations: `add`, `subtract`, `multiply`, `divide`, `power`, `maximum`, `minimum`, `exp`, `log`, `sqrt`, `sin`, `cos`, `tan`, `abs`, `floor`, `ceil`, `round`, `negative`
 - Reductions/statistics: `sum`, `prod`, `mean`, `var`, `std`, `min`, `max`, `argmin`, `argmax`, `quantile`, `percentile`, `all`, `any`
 - Array transforms: `concatenate`, `stack`, `vstack`, `hstack`, `diag`, `trace`, `cumsum`, `diff`, `clip`, `where`, `zerosLike`, `onesLike`
@@ -67,7 +67,7 @@ console.log(np.sum(a));             // 21
 console.log(np.mean(a, 0).toArray()); // [2.5, 3.5, 4.5]
 ```
 
-This is not a full NumPy port. Dtype promotion rules, string/object arrays, masked arrays, full NumPy indexing grammar (including multiple advanced index arrays), `einsum` ellipses and three-or-more operands, Fortran-order `.npy` writing, sparse arrays and many NumPy edge cases are outside the current subset (the reader accepts C- and Fortran-order NPY v1/v2/v3 headers for the supported primitive dtypes). Advanced indexing currently supports one indexed axis per operation. Basic slicing returns shared-buffer views; advanced indexing returns copies. Use `toArray()` / `tolist()` for plain JavaScript nested arrays and `data` for the backing typed storage.
+This is not a full NumPy port. Dtype promotion rules, string/object arrays, the complete NumPy indexing grammar (including arbitrary multidimensional boolean masks and all assignment corner cases), `einsum` ellipses and three-or-more operands, Fortran-order `.npy` writing, sparse arrays and many NumPy edge cases remain outside the current subset. The reader accepts C- and Fortran-order NPY v1/v2/v3 headers for supported primitive dtypes. `getitem()` supports a substantial mixed-indexing subset; basic slicing returns shared-buffer views and advanced indexing returns copies. Use `toArray()` / `tolist()` for plain JavaScript nested arrays and `data` for the backing typed storage.
 
 ## Pandas-inspired tabular data
 
@@ -89,7 +89,7 @@ const imported = readCSV('name,value\na,10\nb,20');
 console.log(imported.toCSV());
 ```
 
-DataFrame columns are stored column-wise (one vector per column), rather than as an array of row objects. Supported operations include selection, filtering, sorting, `describe`, `groupBy`, missing-value checks/fill/drop, `pivotTable`, fixed-duration `resample(...).mean()/sum()/min()/max()/count()`, CSV parsing and chunked CSV output, JSON Lines, and multi-key inner/left/right/outer/cross joins. Series adds `.dt` date components and rolling-window reductions. The `toArrowTable()`/`fromArrowTable()` methods exchange a dependency-free columnar table descriptor. This remains a focused subset: no pandas index alignment, MultiIndex, categorical/nullable extension dtypes, calendar-aware month/quarter resampling, full pivot semantics or full pandas join/groupby behavior.
+DataFrame columns are stored column-wise (one vector per column), rather than as an array of row objects. Supported operations include selection, filtering, sorting, `describe`, `groupBy`, missing-value checks/fill/drop, `pivotTable`, fixed-duration `resample(...).mean()/sum()/min()/max()/count()`, CSV parsing and chunked CSV output, JSON Lines, and multi-key inner/left/right/outer/cross joins. Series adds `.dt` date components and rolling-window reductions. The `toArrowTable()`/`fromArrowTable()` methods exchange a dependency-free columnar table descriptor. This remains a focused subset: MultiIndex and categorical helpers are available, but full pandas index alignment, nullable extension dtypes, calendar-aware month/quarter resampling, complete pivot semantics and full pandas join/groupby behavior are not claimed.
 
 ### Interoperability and acceleration
 
@@ -115,7 +115,7 @@ registerAccelerationBackend({ blas: ({ a, b, m, n, k }) => myBlasGemm(a, b, m, n
 console.log(getAccelerationInfo());
 ```
 
-For Apache Arrow IPC bytes, install the optional `apache-arrow` package and use `toArrowIPC()` / `fromArrowIPC()` from `pymath/arrow`. The built-in Arrow descriptor is not itself an Arrow IPC stream. The optional Rust/WASM backend exposes `backend.matmulBatch()`; when built with a SIMD-capable WebAssembly target it selects the `simd128` kernel, otherwise it falls back to the Rust scalar kernel and then JavaScript. A registered BLAS/SIMD adapter is used by synchronous 2-D `matmul`; absent an adapter, the portable JS kernel is used. No native BLAS library is bundled.
+For Apache Arrow IPC bytes, install the optional `apache-arrow` package and use `toArrowIPC()` / `fromArrowIPC()` or the bounded-batch `toArrowIPCChunks()` / `fromArrowIPCChunks()` APIs from `pymath/arrow`. The built-in Arrow descriptor is not itself an Arrow IPC stream. The optional Rust/WASM backend exposes `backend.matmulBatch()`; when built with a SIMD-capable WebAssembly target it selects the `simd128` kernel, otherwise it falls back to the Rust scalar kernel and then JavaScript. A registered BLAS/SIMD adapter is used by synchronous 2-D `matmul`; absent an adapter, the portable JS kernel is used. No native BLAS library is bundled.
 
 ## Scalar and scientific functionality
 
@@ -261,3 +261,7 @@ See [Next-generation APIs](docs/NEXT-GENERATION-APIS.md) for masked arrays, adva
 ### Differential validation
 
 Run `npm run test:differential` with Python, NumPy, and pandas installed. The script compares a small shared fixture against the actual installed libraries. This is a focused oracle, not a claim of complete API parity. `npm test` runs the JavaScript unit suite; WebGPU execution and Rust/WASM compilation require their respective runtime/toolchain and hardware support.
+
+## Production runtime foundations (v13)
+
+See [production runtime notes](docs/PRODUCTION-RUNTIME.md) for mixed advanced indexing, GPU-resident buffers, WebGPU transforms, Arrow IPC batches, distributed groupby, backend selection, and differential-test scope. WebGPU matrix multiplication and a direct GPU DFT are implemented; the GPU DFT is O(n²), not a radix-2 GPU FFT. Reusable GPU buffers avoid repeated GPU readback/re-upload, but ordinary JS typed arrays are not generally zero-copy mapped to device-local memory. `chooseExecutionBackend()` is a capability/size heuristic; use `selectBackend()` for measured tuning. Hardware paths require validation on target devices.
