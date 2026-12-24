@@ -62,3 +62,6 @@ export { sort, argsort, unique, squeeze, expandDims, flatten, ravel, repeat, til
 export { webgpuMatmul, webgpuGemm, webgpuFFT, webgpuFFTOptimized, createGPUResidentBuffer, createWebGPUDevice } from './science/webgpu.js';
 export { readCSVChunks, writeCSVChunks } from './science/out_of_core.js';
 export { Categorical } from './science/dataframe.js';
+export { scanParquetBatches } from './science/parquet.js';
+export { profileWorkload, multiDeviceMap, distributedShuffle, runCheckpointedTasks, createMemoryCheckpointStore, createFileCheckpointStore } from './science/production.js';
+export { webgpuFactorize } from './science/webgpu.js';

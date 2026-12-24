@@ -152,3 +152,67 @@ export async function webgpuFFTOptimized(input,{inverse=false,device:suppliedDev
 
 /** Explicit GPU GEMM entry point; currently uses the WebGPU compute matrix kernel. */
 export async function webgpuGemm(a,b,m,k,n,options={}){return webgpuMatmul(a,b,m,k,n,options);}
+
+const FACTOR_WGSL = `
+struct Params { n:u32, mode:u32, _a:u32, _b:u32 };
+@group(0) @binding(0) var<storage,read> A:array<f32>;
+@group(0) @binding(1) var<storage,read_write> O:array<f32>;
+@group(0) @binding(2) var<uniform> p:Params;
+@compute @workgroup_size(1) fn main(@builtin(global_invocation_id) gid:vec3<u32>) {
+ if(gid.x!=0u){return;} let n=p.n; let nn=n*n;
+ for(var i=0u;i<nn;i=i+1u){O[i]=A[i];}
+ if(p.mode==0u){
+  for(var i=0u;i<n;i=i+1u){O[nn+i]=f32(i);}
+  for(var k=0u;k<n;k=k+1u){
+   var pivot=k;var best=abs(O[k*n+k]);
+   for(var r=k+1u;r<n;r=r+1u){let v=abs(O[r*n+k]);if(v>best){best=v;pivot=r;}}
+   if(best<1e-20){O[2u*nn]=-1.0;return;}
+   if(pivot!=k){for(var c=0u;c<n;c=c+1u){let t=O[k*n+c];O[k*n+c]=O[pivot*n+c];O[pivot*n+c]=t;}let t=O[nn+k];O[nn+k]=O[nn+pivot];O[nn+pivot]=t;}
+   for(var r=k+1u;r<n;r=r+1u){O[r*n+k]=O[r*n+k]/O[k*n+k];for(var c=k+1u;c<n;c=c+1u){O[r*n+c]=O[r*n+c]-O[r*n+k]*O[k*n+c];}}
+  }
+ } else if(p.mode==1u){
+  for(var i=0u;i<nn;i=i+1u){O[i]=0.0;} for(var j=0u;j<n;j=j+1u){
+   for(var r=0u;r<n;r=r+1u){O[r*n+j]=A[r*n+j];}
+   for(var k=0u;k<j;k=k+1u){var dot=0.0;for(var r=0u;r<n;r=r+1u){dot=dot+O[r*n+k]*O[r*n+j];}O[nn+k*n+j]=dot;for(var r=0u;r<n;r=r+1u){O[r*n+j]=O[r*n+j]-dot*O[r*n+k];}}
+   var norm=0.0;for(var r=0u;r<n;r=r+1u){norm=norm+O[r*n+j]*O[r*n+j];}norm=sqrt(norm);if(norm<1e-20){O[2u*nn]=-1.0;return;}O[nn+j*n+j]=norm;for(var r=0u;r<n;r=r+1u){O[r*n+j]=O[r*n+j]/norm;}
+  }
+ } else {
+  for(var i=0u;i<nn;i=i+1u){O[i]=0.0;}
+  for(var i=0u;i<n;i=i+1u){for(var j=0u;j<=i;j=j+1u){var s=A[i*n+j];for(var k=0u;k<j;k=k+1u){s=s-O[i*n+k]*O[j*n+k];}if(i==j){if(s<=0.0){O[2u*nn]=-1.0;return;}O[i*n+j]=sqrt(s);}else{O[i*n+j]=s/O[j*n+j];}}}
+ }
+ O[2u*nn]=0.0;
+}`;
+
+/**
+ * Correctness-first GPU factorization prototype. LU uses partial pivoting (P*A=L*U),
+ * QR uses modified Gram-Schmidt, and Cholesky requires symmetric positive-definite input.
+ * The current WGSL kernel is single-invocation and is not a high-throughput solver yet.
+ */
+export async function webgpuFactorize(matrix, { method = 'lu', device: suppliedDevice = null } = {}) {
+  const n = matrix?.length;
+  if (!Number.isInteger(n) || n < 1 || matrix.some(row => !row || row.length !== n)) throw new TypeError('factorization requires a non-empty square matrix');
+  const modes = { lu: 0, qr: 1, cholesky: 2 };
+  if (!(method in modes)) throw new TypeError('method must be lu, qr or cholesky');
+  const flat = Float32Array.from(matrix.flat());
+  const owned = suppliedDevice ? null : await createWebGPUDevice();
+  const device = suppliedDevice ?? owned.device;
+  const nn = n * n, bytes = Math.max(4, (2 * nn + 1) * 4);
+  const input = device.createBuffer({ size: nn * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+  const output = device.createBuffer({ size: bytes, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+  const params = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const staging = device.createBuffer({ size: bytes, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+  try {
+    device.queue.writeBuffer(input, 0, flat); device.queue.writeBuffer(params, 0, new Uint32Array([n, modes[method], 0, 0]));
+    const module = device.createShaderModule({ code: FACTOR_WGSL });
+    const pipeline = device.createComputePipeline({ layout: 'auto', compute: { module, entryPoint: 'main' } });
+    const bind = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: input } }, { binding: 1, resource: { buffer: output } }, { binding: 2, resource: { buffer: params } }] });
+    const encoder = device.createCommandEncoder(), pass = encoder.beginComputePass(); pass.setPipeline(pipeline); pass.setBindGroup(0, bind); pass.dispatchWorkgroups(1); pass.end(); encoder.copyBufferToBuffer(output, 0, staging, 0, bytes); device.queue.submit([encoder.finish()]);
+    await staging.mapAsync(GPUMapMode.READ);
+    const raw = new Float32Array(staging.getMappedRange().slice(0)); staging.unmap();
+    if (raw[2 * nn] !== 0) throw new RangeError(`${method} factorization failed: singular matrix or matrix is not positive definite`);
+    const factor = Array.from({ length: n }, (_, r) => Array.from(raw.slice(r * n, (r + 1) * n)));
+    if (method === 'lu') return { method, backend: 'webgpu', factor, pivots: Array.from(raw.slice(nn, nn + n), Number) };
+    if (method === 'qr') return { method, backend: 'webgpu', Q: factor, R: Array.from({ length: n }, (_, r) => Array.from(raw.slice(nn + r * n, nn + (r + 1) * n))) };
+    return { method, backend: 'webgpu', L: factor };
+  } finally { input.destroy(); output.destroy(); params.destroy(); staging.destroy(); if (owned) owned.destroy(); }
+}

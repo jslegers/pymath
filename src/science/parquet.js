@@ -62,3 +62,18 @@ export async function createParquetJsAdapter() {
     }
   };
 }
+
+/**
+ * Scan Parquet with projection and predicate pushdown. The registered engine must expose
+ * scanBatches(source, { columns, filters, batchSize }); this deliberately fails rather than
+ * silently materializing the full file when the adapter cannot push filters down.
+ */
+export async function* scanParquetBatches(source, { columns = null, filters = null, batchSize = 50000, ...options } = {}) {
+  const adapter = requireAdapter();
+  if (typeof adapter.scanBatches !== 'function') throw new Error('The registered Parquet adapter does not support column pruning/predicate pushdown; register an adapter implementing scanBatches().');
+  if (columns != null && (!Array.isArray(columns) || columns.some(c => typeof c !== 'string'))) throw new TypeError('columns must be an array of column names');
+  for await (const batch of adapter.scanBatches(source, { ...options, columns, filters, batchSize })) {
+    const { DataFrame } = await import('./dataframe.js');
+    yield batch instanceof DataFrame ? batch : new DataFrame(batch);
+  }
+}
