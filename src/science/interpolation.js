@@ -1,3 +1,4 @@
+/** Piecewise linear and cubic Hermite interpolation utilities over sorted 1-D nodes. */
 export function linear(x0,y0,x1,y1,x){if(x0===x1)throw new RangeError("nodes must differ");return y0+(y1-y0)*(x-x0)/(x1-x0)}
 export function linearTable(xs,ys,x,{extrapolate=false}={}){if(xs.length!==ys.length||xs.length<2)throw new RangeError("need matching arrays with >=2 points");for(let i=1;i<xs.length;i++)if(xs[i]<=xs[i-1])throw new RangeError("x nodes must increase");if(!extrapolate&&(x<xs[0]||x>xs.at(-1)))throw new RangeError("outside domain");let lo=0,hi=xs.length-1;while(hi-lo>1){const m=(lo+hi)>>1;if(xs[m]<=x)lo=m;else hi=m}return linear(xs[lo],ys[lo],xs[hi],ys[hi],x)}
 export function cubicHermite(x0,y0,m0,x1,y1,m1,x){const h=x1-x0;if(!h)throw new RangeError("nodes must differ");const t=(x-x0)/h,t2=t*t,t3=t2*t;return(2*t3-3*t2+1)*y0+(t3-2*t2+t)*h*m0+(-2*t3+3*t2)*y1+(t3-t2)*h*m1}

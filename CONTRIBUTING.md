@@ -45,3 +45,9 @@ GitHub Actions runs the Node.js suite on Node 20, 22, and 24, and runs the brows
 ## Runtime compatibility
 
 The supported minimum is Node.js 20. Node.js 24 is the recommended performance target, but contributions must retain Node.js 20 compatibility. Avoid APIs introduced after Node.js 20 unless guarded by feature detection with a tested fallback. Browser code must remain free of static imports from `node:` modules; Node-specific functionality belongs under `src/node/`.
+
+## Code Style & Commenting Conventions
+
+- **JSDoc & inline comments:** Document public classes, exported helpers, non-obvious invariants (such as zero-copy `SharedStorage` adoption vs. null-mask copies), and numerical caveats (such as IEEE-754 binary64 rounding or Lanczos/Neumaier approximations).
+- **Cross-browser parity:** When editing `src/index.js`, `src/science/storage.js`, or `src/science/dataframe.js`, verify both Node tests (`npm test`) and Playwright cross-browser tests (`npm run test:browser:all`).
+- **YAML hygiene:** Keep GitHub Actions `run:` blocks using `|` when chaining multiple shell commands.

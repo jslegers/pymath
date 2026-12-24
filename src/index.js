@@ -1,3 +1,4 @@
+/** Main browser/universal entry point re-exporting scalar math, science modules, storage, and worker pool. */
 import * as integer from "./core/integer.js";
 import * as floating from "./core/floating.js";
 import { loadWasm, hypotBatch, polynomialBatch, matmulBatch } from "./wasm/backend.js";

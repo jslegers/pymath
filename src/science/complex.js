@@ -1,3 +1,4 @@
+/** Immutable complex number arithmetic (Cartesian, polar, exponential, logarithmic, and power operations). */
 export class Complex{
  constructor(re=0,im=0){this.re=Number(re);this.im=Number(im)}
  static from(z){return z instanceof Complex?z:new Complex(z,0)}

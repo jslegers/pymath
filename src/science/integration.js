@@ -1,3 +1,4 @@
+/** Numerical quadrature helpers: adaptive Simpson integration and composite trapezoidal rule. */
 export function integrate(f,a,b,{absTol=1e-10,maxDepth=20}={}){
  if(typeof f!=="function")throw new TypeError("f must be a function");if(a===b)return 0;if(b<a)return-integrate(f,b,a,{absTol,maxDepth});
  const fa=f(a),fb=f(b),m=(a+b)/2,fm=f(m),whole=(b-a)*(fa+4*fm+fb)/6;

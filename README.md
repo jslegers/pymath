@@ -213,3 +213,10 @@ const df = dataFrameFromSharedColumns(
 console.log(df.mean()); // { a: 20, b: 2 }
 console.log(df.dropna().toRecords()); // [{ a: 10, b: 1 }, { a: 30, b: 3 }]
 ```
+
+## Cross-Browser Testing & CI Troubleshooting
+
+- **Playwright browsers:** Cross-browser specs (`tests/browser/browser.spec.js` and `tests/browser/cross-browser.spec.js`) run against Chromium, Firefox, and (where installed) Microsoft Edge via `npm run test:browser:all`.
+- **GitHub Actions YAML:** `.github/workflows/ci.yml` installs Chromium and Firefox with `--with-deps` inside a multiline `run: |` block, and attempts `msedge` without failing the job if Edge is unavailable on `ubuntu-latest`.
+- **Local debugging:** Run `npm run test:browser:firefox` to isolate Firefox/Gecko issues, or `PWDEBUG=1 npx playwright test --project=firefox` for step-by-step inspection.
+- **COOP/COEP headers:** `scripts/serve-browser-tests.js` serves files on `http://127.0.0.1:4173` with `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` so `SharedArrayBuffer` behaves consistently across origins.

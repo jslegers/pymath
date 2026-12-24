@@ -34,3 +34,9 @@ Notable changes to pymath are documented here.
 - Added typed `NDArray` storage (`float64`, `float32`, integer widths and boolean), shared-buffer basic slices/transpose/compatible reshape, one-axis advanced indexing, N-D broadcasted `matmul`, explicit-label `einsum`, seeded random generators and NumPy `.npy` v1 serialization.
 - Reworked DataFrame storage to column vectors and added missing-value operations, date accessors, fixed-duration resampling, rolling windows, pivot tables, multi-key joins and streaming CSV/JSON/Arrow-columnar interchange helpers.
 - Added optional BLAS/SIMD adapter hooks, a Rust/WASM matrix kernel with a `simd128` implementation, JSON serialization helpers and an optional Apache Arrow IPC bridge.
+
+## Unreleased (Docs & CI)
+
+- Restored and fixed YAML syntax in `.github/workflows/ci.yml` for Chromium and Firefox Playwright installation.
+- Expanded `README.md`, `CONTRIBUTING.md`, and `CHANGELOG.md` with cross-browser CI notes and commenting guidelines.
+- Added inline comments and docstrings across core source, worker, script, and Rust files.

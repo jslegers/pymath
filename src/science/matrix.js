@@ -1,3 +1,4 @@
+/** Dense row-major Matrix class with partial-pivoting Gaussian elimination for determinant and linear solve. */
 export class Matrix{
  constructor(rows,cols,data){if(!Number.isInteger(rows)||!Number.isInteger(cols)||rows<0||cols<0)throw new RangeError("invalid dimensions");this.rows=rows;this.cols=cols;this.data=data?Float64Array.from(data):new Float64Array(rows*cols);if(this.data.length!==rows*cols)throw new RangeError("data length mismatch")}
  static from(a){const c=a[0]?.length??0;if(a.some(r=>r.length!==c))throw new RangeError("matrix must be rectangular");return new Matrix(a.length,c,a.flat())}

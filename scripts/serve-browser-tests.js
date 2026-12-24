@@ -1,3 +1,4 @@
+/** Local static HTTP server for Playwright tests with COOP/COEP headers for SharedArrayBuffer support. */
 import { createServer } from "node:http";
 import { createReadStream, statSync } from "node:fs";
 import { extname, resolve, sep } from "node:path";

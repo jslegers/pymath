@@ -1,3 +1,4 @@
+/** Descriptive statistics helpers (mean, median, variance, stdev, quantile, covariance, correlation, mode). */
 const dataOf=d=>{const a=Array.from(d,Number);if(!a.length||a.some(Number.isNaN))throw new RangeError("nonempty numeric data required");return a};
 export const mean=d=>{const a=dataOf(d);return a.reduce((s,x)=>s+x,0)/a.length};
 export function median(d){const a=dataOf(d).sort((x,y)=>x-y),m=a.length>>1;return a.length%2?a[m]:(a[m-1]+a[m])/2}
