@@ -29,3 +29,30 @@ export async function* fromArrowIPCChunks(chunks) {
     yield new DataFrame(columns);
   }
 }
+
+/** Yield Apache Arrow RecordBatch objects, preserving bounded batch boundaries. */
+export async function* toArrowRecordBatches(source, { chunkSize = 65536 } = {}) {
+  const arrow = await import('apache-arrow').catch(() => null);
+  if (!arrow) throw new Error('Arrow RecordBatch streaming requires `apache-arrow` (npm install apache-arrow)');
+  const { DataFrame } = await import('./dataframe.js');
+  const { readCSVChunks } = await import('./out_of_core.js');
+  const batches = source instanceof DataFrame
+    ? (async function* () { for (let i=0;i<source.length;i+=chunkSize) yield source._take(i, Math.min(source.length,i+chunkSize)); })()
+    : readCSVChunks(source, { chunkSize });
+  for await (const frame of batches) {
+    const columns = {};
+    for (const name of frame.columns) columns[name] = frame.get(name).toArray();
+    const table = arrow.tableFromArrays(columns);
+    for (const batch of table.batches) yield batch;
+  }
+}
+
+/** Consume Arrow RecordBatch values as bounded DataFrame chunks. */
+export async function* fromArrowRecordBatches(batches) {
+  const { DataFrame } = await import('./dataframe.js');
+  for await (const batch of batches) {
+    const columns = {};
+    for (const field of batch.schema.fields) columns[field.name] = Array.from(batch.getChild(field.name) ?? []);
+    yield new DataFrame(columns);
+  }
+}

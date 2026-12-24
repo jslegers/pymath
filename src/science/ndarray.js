@@ -50,6 +50,27 @@ export class NDArray {
   return new NDArray(out,outShape,{dtype:this.dtype});
  }
  getItem(...selectors){return this.getitem(...selectors);}
+ /** NumPy-style indexed assignment. The final argument is broadcast to the selected shape. */
+ setitem(...args){
+  if(args.length<2)throw new TypeError('setitem requires an index and a value');
+  const value=args.pop();let selectors=args;
+  if(selectors.length===1&&Array.isArray(selectors[0])&&selectors[0].__indexTuple)selectors=[...selectors[0]];
+  const logical=NDArray.arange(this.size).reshape(this.shape), selected=logical.getitem(...selectors);
+  const rhs=value instanceof NDArray?value:NDArray.array(value);
+  const outShape=selected.shape, rhsShape=rhs.shape;
+  let broadcast;try{broadcast=bshape(outShape,rhsShape);}catch{throw new RangeError(`assignment value shape [${rhsShape}] cannot broadcast to indexed shape [${outShape}]`);}
+  if(broadcast.length!==outShape.length||broadcast.some((n,i)=>n!==outShape[i]))throw new RangeError(`assignment value shape [${rhsShape}] cannot broadcast to indexed shape [${outShape}]`);
+  const outCoords=coords;const rank=outShape.length;
+  for(let i=0;i<selected.size;i++){
+   const target=selected._valueAtFlat(i), targetCoords=outCoords(i,outShape), srcCoords=new Array(rhs.ndim);
+   const pad=rank-rhs.ndim;
+   for(let d=0;d<rhs.ndim;d++){const od=pad+d;srcCoords[d]=rhs.shape[d]===1?0:(targetCoords[od]??0);}
+   const logicalCoords=outCoords(target,this.shape);this.data[this._offset(logicalCoords)]=rhs.ndim?rhs.get(...srcCoords):rhs._valueAtFlat(0);
+  }
+  return this;
+ }
+ setItem(...args){return this.setitem(...args);}
+ static indexTuple(...selectors){const tuple=[...selectors];Object.defineProperty(tuple,'__indexTuple',{value:true});return tuple;}
  static get ELLIPSIS(){return Symbol.for('pymath.ndarray.ellipsis');} static get NEWAXIS(){return Symbol.for('pymath.ndarray.newaxis');}
  /** Basic slicing returns a shared-buffer view; advanced integer/boolean indexing returns a copy. */
  slice(...selectors){while(selectors.length<this.ndim)selectors.push({});if(selectors.length!==this.ndim)throw new RangeError('too many indices');let off=this.offset,shape=[],strides=[],advanced=false,advancedValues=[];for(let d=0;d<this.ndim;d++){const q=selectors[d];if(Number.isInteger(q)){let x=q<0?q+this.shape[d]:q;if(x<0||x>=this.shape[d])throw new RangeError('index out of bounds');off+=x*this.strides[d];}else if(isSlice(q)||q==null){const ix=sliceIndices(this.shape[d],q??{});if(q&&q.indices){advanced=true;advancedValues.push(ix);}else{if(ix.length)off+=ix[0]*this.strides[d];shape.push(ix.length);strides.push(this.strides[d]*(q?.step??1));}}else if(Array.isArray(q)||ArrayBuffer.isView(q)){advanced=true;let ix=Array.from(q);if(ix.length&&ix.every(v=>typeof v==='boolean'))ix=ix.flatMap((v,i)=>v?[i]:[]);ix=ix.map(v=>{v=Number(v);if(v<0)v+=this.shape[d];if(!Number.isInteger(v)||v<0||v>=this.shape[d])throw new RangeError('index out of bounds');return v;});advancedValues.push(ix);}else throw new TypeError('unsupported index selector');}
