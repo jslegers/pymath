@@ -1,0 +1,8 @@
+node_modules/
+target/
+src/wasm/pkg/
+playwright-report/
+test-results/
+blob-report/
+coverage/
+.DS_Store

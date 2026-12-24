@@ -1,0 +1,43 @@
+import * as integer from "./core/integer.js";
+import * as floating from "./core/floating.js";
+import { loadWasm, hypotBatch, polynomialBatch } from "./wasm/backend.js";
+import * as pyMath from "./core/python-math.js";
+export { Matrix } from "./science/matrix.js";
+export { Complex } from "./science/complex.js";
+export { integrate, trapezoid } from "./science/integration.js";
+export { linear, linearTable, cubicHermite } from "./science/interpolation.js";
+export * as statistics from "./science/statistics.js";
+export { fft, ifft } from "./science/fft.js";
+export { selectBackend } from "./runtime/adaptive.js";
+export { WorkerPool } from "./runtime/worker-pool.js";
+
+export const e = Math.E;
+export const pi = Math.PI;
+export const tau = 2 * Math.PI;
+export const inf = Infinity;
+export const nan = NaN;
+
+const api = {
+  e, pi, tau, inf, nan,
+  ...integer,
+  ...floating,
+  ...pyMath,
+  // Native JS functions have very mature optimized implementations.
+  acos: Math.acos, acosh: Math.acosh, asin: Math.asin, asinh: Math.asinh,
+  atan: Math.atan, atan2: Math.atan2, atanh: Math.atanh,
+  cbrt: Math.cbrt, ceil: Math.ceil, cos: Math.cos, cosh: Math.cosh,
+  exp: Math.exp, expm1: Math.expm1, floor: Math.floor, log: Math.log,
+  log10: Math.log10, log1p: Math.log1p, log2: Math.log2, pow: Math.pow,
+  sin: Math.sin, sinh: Math.sinh, sqrt: Math.sqrt, tan: Math.tan,
+  tanh: Math.tanh, trunc: Math.trunc, abs: Math.abs,
+  degrees: x => x * 180 / Math.PI,
+  radians: x => x * Math.PI / 180,
+  copysign: (x, y) => (Object.is(y, -0) || y < 0 ? -1 : 1) * Math.abs(x),
+  isfinite: Number.isFinite,
+  isinf: x => Math.abs(x) === Infinity,
+  isnan: Number.isNaN,
+  modf: floating.modf,
+  backend: Object.freeze({ loadWasm, hypotBatch, polynomialBatch })
+};
+
+export default Object.freeze(api);

@@ -1,0 +1,3 @@
+import {Complex} from "./complex.js";
+export function fft(input,{inverse=false}={}){const n=input.length;if(n<1||(n&(n-1))!==0)throw new RangeError("FFT length must be a power of two");const a=Array.from(input,Complex.from);for(let i=1,j=0;i<n;i++){let bit=n>>1;for(;j&bit;bit>>=1)j^=bit;j^=bit;if(i<j)[a[i],a[j]]=[a[j],a[i]]}for(let len=2;len<=n;len<<=1){const angle=(inverse?2:-2)*Math.PI/len,wlen=new Complex(Math.cos(angle),Math.sin(angle));for(let i=0;i<n;i+=len){let w=new Complex(1,0);for(let j=0;j<len/2;j++){const u=a[i+j],v=a[i+j+len/2].mul(w);a[i+j]=u.add(v);a[i+j+len/2]=u.sub(v);w=w.mul(wlen)}}}return inverse?a.map(z=>new Complex(z.re/n,z.im/n)):a}
+export const ifft=input=>fft(input,{inverse:true});

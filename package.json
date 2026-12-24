@@ -1,0 +1,35 @@
+{
+  "name": "pymath-hybrid",
+  "version": "0.1.0",
+  "private": false,
+  "type": "module",
+  "description": "A cross-platform JavaScript numerical toolkit with browser and Node.js worker support and an optional Rust/WebAssembly backend.",
+  "exports": {
+    ".": {
+      "node": "./src/node/index.js",
+      "browser": "./src/index.js",
+      "default": "./src/index.js"
+    },
+    "./node": "./src/node/index.js",
+    "./worker": "./src/workers/compute-worker.js",
+    "./worker/node": "./src/node/compute-worker.js"
+  },
+  "scripts": {
+    "test": "node --test",
+    "bench": "node benchmarks/run.js",
+    "build:wasm": "wasm-pack build rust --target web --out-dir ../src/wasm/pkg --release",
+    "check": "node --check src/index.js && node --check src/node/index.js && node --check src/node/worker-pool.js && node --check src/node/compute-worker.js && node --check src/runtime/worker-pool.js && node --check src/workers/compute-worker.js && node --check src/wasm/backend.js && node --check src/core/integer.js && node --check src/core/floating.js && node --check src/core/python-math.js && node --check src/science/matrix.js && node --check src/science/complex.js && node --check src/science/integration.js && node --check src/science/interpolation.js && node --check src/science/statistics.js && node --check src/science/fft.js && node --check tests/browser/browser.spec.js && node --check playwright.config.js && node --check scripts/serve-browser-tests.js",
+    "check:cpython": "python scripts/check-cpython-api.py",
+    "oracle": "python tests/python/cpython-oracle.py",
+    "test:node": "node --test tests/node/*.test.js",
+    "test:browser": "playwright test",
+    "ci": "npm test && npm run test:browser && npm run check && npm run check:cpython && npm run oracle"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.55.0"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT"
+}

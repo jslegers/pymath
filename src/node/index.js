@@ -1,0 +1,7 @@
+// Node-specific entry point: retain the portable math API and substitute
+// worker_threads for the browser Worker implementation.
+export * from "../index.js";
+export { NodeWorkerPool as WorkerPool } from "./worker-pool.js";
+export { NodeWorkerPool } from "./worker-pool.js";
+
+export { default } from "../index.js";
