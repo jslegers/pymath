@@ -79,3 +79,7 @@ Notable changes to pymath are documented here.
 - Added multi-key groupby, DataFrame rolling reductions, hierarchical MultiIndex metadata, and binary-search as-of joins.
 - Added a reusable typed-array memory pool, optional WASM-kernel registration, worker-pool-aware parallel mapping, and deferred LazyArray evaluation.
 - Added equivalent JavaScript and Python NumPy/pandas benchmark harnesses and focused regression tests.
+
+## v0.7.0 / PyMath v17
+
+Focused engineering release: multi-host HTTP partition workers, adaptive partition planning and pull scheduling, memory telemetry, 20,000-case NumPy differential fuzzing, pandas multi-key groupby differential fuzzing, and configurable benchmark regression gates. GPU factorization limitations and hardware-validation requirements are documented in `docs/PRODUCTION-V17.md`.

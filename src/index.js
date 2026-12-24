@@ -65,3 +65,6 @@ export { Categorical } from './science/dataframe.js';
 export { scanParquetBatches } from './science/parquet.js';
 export { profileWorkload, multiDeviceMap, distributedShuffle, executeDistributedPartitions, runCheckpointedTasks, createMemoryCheckpointStore, createFileCheckpointStore } from './science/production.js';
 export { webgpuFactorize } from './science/webgpu.js';
+
+export { createHttpPartitionTransport, createPartitionWorkerHandler, planAdaptivePartitions, executeAdaptivePartitions } from './science/distributed-runtime.js';
+export { captureMemorySnapshot, compareMemorySnapshots, profileMemory } from './science/memory-profiler.js';

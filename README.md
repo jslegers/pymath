@@ -265,3 +265,7 @@ Run `npm run test:differential` with Python, NumPy, and pandas installed. The sc
 ## Production runtime foundations (v13)
 
 See [production runtime notes](docs/PRODUCTION-RUNTIME.md) for mixed advanced indexing, GPU-resident buffers, WebGPU transforms, Arrow IPC batches, distributed groupby, backend selection, and differential-test scope. WebGPU matrix multiplication and a direct GPU DFT are implemented; the GPU DFT is O(n²), not a radix-2 GPU FFT. Reusable GPU buffers avoid repeated GPU readback/re-upload, but ordinary JS typed arrays are not generally zero-copy mapped to device-local memory. `chooseExecutionBackend()` is a capability/size heuristic; use `selectBackend()` for measured tuning. Hardware paths require validation on target devices.
+
+## v17 deep engineering
+
+See [Production v17 engineering notes](docs/PRODUCTION-V17.md) for multi-host HTTP partition workers, adaptive partition planning, memory profiling and differential testing. Run `npm run test:v17`, `npm run test:differential:fuzz` (20,000 NumPy cases by default), and `npm run test:pandas:fuzz` (5,000 pandas cases by default).

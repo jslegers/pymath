@@ -2,7 +2,7 @@
 /** Deterministic differential fuzzing against real NumPy for broadcast, mixed gather and assignment. */
 import { execFileSync } from 'node:child_process';
 import { NDArray, add } from '../src/science/ndarray.js';
-const count = Number(process.env.PYMATH_FUZZ_CASES ?? 2500);
+const count = Number(process.env.PYMATH_FUZZ_CASES ?? 20000);
 let seed = 0x51f15e;
 const rand = n => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed % n; };
 const cases = Array.from({ length: count }, () => {

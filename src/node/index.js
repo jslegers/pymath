@@ -6,3 +6,6 @@ export { NodeWorkerPool } from "./worker-pool.js";
 
 export { default } from "../index.js";
 export * as nodeIO from "./io.js";
+
+export { createHttpPartitionTransport, createPartitionWorkerHandler, planAdaptivePartitions, executeAdaptivePartitions } from '../science/distributed-runtime.js';
+export { captureMemorySnapshot, compareMemorySnapshots, profileMemory } from '../science/memory-profiler.js';
