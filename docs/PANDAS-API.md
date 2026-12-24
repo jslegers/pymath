@@ -36,6 +36,7 @@ This is the public API exported by `pymath/pandas`. It is a pandas-inspired Java
 | `unique` | Method | Series operation unique. Arguments: `unique(x)`. See implementation edge-case behavior. |
 | `valueCounts` | Method | Series operation valueCounts. Arguments: `valueCounts(col)`. See implementation edge-case behavior. |
 | `sortValues` | Method | Series operation sortValues. Arguments: `sortValues(by,ascending=true)`. See implementation edge-case behavior. |
+| `pctChange` | Method | Series operation pctChange. Arguments: see source signature. See implementation edge-case behavior. |
 | `rolling` | Method | Series operation rolling. Arguments: see source signature. See implementation edge-case behavior. |
 
 ## DataFrame instance API
@@ -63,6 +64,7 @@ This is the public API exported by `pymath/pandas`. It is a pandas-inspired Java
 | `pivotTable` | Method | DataFrame operation pivotTable. Arguments: `pivotTable({index,columns,values,aggfunc='mean',fillValue=null})`. See implementation edge-case behavior. |
 | `resample` | Method | DataFrame operation resample. Arguments: `resample(rule,{on,closed='left',label='left'}={})`. See implementation edge-case behavior. |
 | `rename` | Method | DataFrame operation rename. Arguments: `rename(columns={})`. See implementation edge-case behavior. |
+| `duplicated` | Method | DataFrame operation duplicated. Arguments: `duplicated(subset=this.columns,keep='first')`. See implementation edge-case behavior. |
 | `dropDuplicates` | Method | DataFrame operation dropDuplicates. Arguments: `dropDuplicates(subset=this.columns,keep='first')`. See implementation edge-case behavior. |
 | `sample` | Method | DataFrame operation sample. Arguments: `sample(n=1,{replace=false,seed=null}={})`. See implementation edge-case behavior. |
 | `assign` | Method | DataFrame operation assign. Arguments: `assign(obj)`. See implementation edge-case behavior. |

@@ -30,7 +30,7 @@ export class NDArray {
  static eye(n,m=n,k=0,dtype='float64'){const a=NDArray.zeros([n,m],dtype);for(let i=0;i<n;i++){const j=i+k;if(j>=0&&j<m)a.set(i,j,1);}return a;}
  _offset(c){if(c.length!==this.ndim)throw new RangeError('one index per dimension required');let o=this.offset;for(let d=0;d<c.length;d++){let x=c[d];if(!Number.isInteger(x))throw new TypeError('indices must be integers');if(x<0)x+=this.shape[d];if(x<0||x>=this.shape[d])throw new RangeError('index out of bounds');o+=x*this.strides[d];}return o;}
  get(...c){return this.data[this._offset(c)];} set(...args){const v=args.pop();this.data[this._offset(args)]=v;return this;}
- toArray(){const out=new Float64Array(this.size);for(let i=0;i<this.size;i++)out[i]=this._valueAtFlat(i);return nested(out,this.shape);} tolist(){return this.toArray();} item(){if(this.size!==1)throw new RangeError('item requires one element');return this._valueAtFlat(0);} _valueAtFlat(i){if(this._isContiguousC&&this._isContiguousC())return this.data[this.offset+i];const c=coords(i,this.shape);let off=this.offset;for(let d=0;d<c.length;d++)off+=c[d]*this.strides[d];return this.data[off];} _isContiguousC(){let expected=1;for(let d=this.ndim-1;d>=0;d--){if(this.strides[d]!==expected)return false;expected*=this.shape[d];}return true;}
+ toArray(){const out=new Float64Array(this.size);for(let i=0;i<this.size;i++)out[i]=this._valueAtFlat(i);return nested(out,this.shape);} tolist(){return this.toArray();} item(){if(this.size!==1)throw new RangeError('item requires one element');return this._valueAtFlat(0);} _valueAtFlat(i){if(this._isContiguousC())return this.data[this.offset+i];let rem=i,off=this.offset;for(let d=this.ndim-1;d>=0;d--){const c=rem%this.shape[d];rem=Math.floor(rem/this.shape[d]);off+=c*this.strides[d];}return this.data[off];} _isContiguousC(){let expected=1;for(let d=this.ndim-1;d>=0;d--){if(this.strides[d]!==expected)return false;expected*=this.shape[d];}return true;}
  copy(){const C=dtypeCtor(this.dtype),out=new C(this.size);if(this._isContiguousC&&this._isContiguousC()){out.set(this.data.subarray(this.offset,this.offset+this.size));}else{for(let i=0;i<this.size;i++)out[i]=this._valueAtFlat(i);}return new NDArray(out,this.shape,{dtype:this.dtype});}
  reshape(...r){let s=r.length===1&&Array.isArray(r[0])?[...r[0]]:r;const neg=s.indexOf(-1);if(neg>=0){const known=product(s.filter(x=>x!==-1));if(s.lastIndexOf(-1)!==neg||!known||this.size%known)throw new RangeError('cannot reshape');s[neg]=this.size/known;}if(product(s)!==this.size)throw new RangeError('cannot reshape');const contiguous=this.strides.every((x,i)=>x===stridesOf(this.shape)[i]);const a=contiguous?this:new NDArray(this.copy().data,this.shape,{dtype:this.dtype});return new NDArray(a.data,s,{dtype:this.dtype,offset:a.offset,strides:stridesOf(s),isView:true});}
  transpose(...axes){if(!axes.length)axes=this.shape.map((_,i)=>this.ndim-1-i);if(axes.length===1&&Array.isArray(axes[0]))axes=axes[0];if(axes.length!==this.ndim||new Set(axes).size!==this.ndim||axes.some(x=>!Number.isInteger(x)||x<0||x>=this.ndim))throw new RangeError('invalid axes');return new NDArray(this.data,axes.map(i=>this.shape[i]),{dtype:this.dtype,offset:this.offset,strides:axes.map(i=>this.strides[i]),isView:true});}
@@ -41,7 +41,7 @@ export class NDArray {
  return new NDArray(this.data,shape,{dtype:this.dtype,offset:off,strides,isView:true});}
  take(indices,axis=0){const a=Array.from(indices),ax=normAxis(axis,this.ndim);const outShape=[...this.shape];outShape[ax]=a.length;const out=NDArray.zeros(outShape,this.dtype);for(let i=0;i<out.size;i++){const c=coords(i,outShape),src=[...c];src[ax]=a[c[ax]];out.data[i]=this.get(...src);}return out;}
  astype(dtype){const C=dtypeCtor(dtype),o=new C(this.size);for(let i=0;i<this.size;i++)o[i]=this._valueAtFlat(i);return new NDArray(o,this.shape,{dtype});}
- map(fn){const o=Float64Array.from({length:this.size},(_,i)=>fn(this._valueAtFlat(i),i));return new NDArray(o,this.shape);}
+ map(fn){const o=new Float64Array(this.size);if(this._isContiguousC()){for(let i=0;i<this.size;i++)o[i]=fn(this.data[this.offset+i],i);}else{for(let i=0;i<this.size;i++)o[i]=fn(this._valueAtFlat(i),i);}return new NDArray(o,this.shape);}
  sum(axis){return reduce(this,axis,(a,b)=>a+b,0);} mean(axis){return reduce(this,axis,(a,b)=>a+b,0,true);} min(axis){return reduce(this,axis,Math.min,Infinity);} max(axis){return reduce(this,axis,Math.max,-Infinity);} std(axis,ddof=0){return Math.sqrt(var_(this,axis,ddof));}
  [Symbol.iterator](){return this.toArray()[Symbol.iterator]();}
  toNpy(){return encodeNPY(this);} static fromNpy(buffer){return decodeNPY(buffer);}
@@ -52,7 +52,7 @@ function reduce(a,axis,fn,initial,avg=false){const ax=normAxis(axis,a.ndim);if(a
  * @public
  */
 export function asarray(x,dtype){return x instanceof NDArray?(dtype?x.astype(dtype):x):NDArray.array(x,{dtype});}
-function binary(a,b,fn){a=asarray(a);b=asarray(b);const s=bshape(a.shape,b.shape),o=new Float64Array(product(s));const padA=s.length-a.ndim,padB=s.length-b.ndim;for(let i=0;i<o.length;i++){const c=coords(i,s);let ia=a.offset,ib=b.offset;for(let d=0;d<s.length;d++){if(d>=padA&&a.shape[d-padA]!==1)ia+=c[d]*a.strides[d-padA];if(d>=padB&&b.shape[d-padB]!==1)ib+=c[d]*b.strides[d-padB];}o[i]=fn(a.data[ia],b.data[ib]);}return new NDArray(o,s);}
+function binary(a,b,fn){a=asarray(a);b=asarray(b);const s=bshape(a.shape,b.shape),o=new Float64Array(product(s)),outStrides=stridesOf(s),padA=s.length-a.ndim,padB=s.length-b.ndim;for(let i=0;i<o.length;i++){let rem=i,ia=a.offset,ib=b.offset;for(let d=0;d<s.length;d++){const c=Math.floor(rem/outStrides[d])%s[d];if(d>=padA&&a.shape[d-padA]!==1)ia+=c*a.strides[d-padA];if(d>=padB&&b.shape[d-padB]!==1)ib+=c*b.strides[d-padB];}o[i]=fn(a.data[ia],b.data[ib]);}return new NDArray(o,s);}
 const unary=fn=>x=>asarray(x).map(fn);
 /**
  * Public NumPy exports: add, subtract, multiply, divide, power, maximum, minimum.
@@ -387,6 +387,13 @@ export function arrayEqual(a, b) {
  * Public NumPy API: outer.
  * @public
  */
+/** NaN-aware reductions over the flattened array. */
+export function nansum(x){const a=asarray(x);let s=0;for(let i=0;i<a.size;i++){const v=a._valueAtFlat(i);if(!Number.isNaN(v))s+=v;}return s;}
+export function nanmean(x){const a=asarray(x);let s=0,n=0;for(let i=0;i<a.size;i++){const v=a._valueAtFlat(i);if(!Number.isNaN(v)){s+=v;n++;}}return n?s/n:NaN;}
+export function nanmin(x){const a=asarray(x);let v=Infinity,n=0;for(let i=0;i<a.size;i++){const x=a._valueAtFlat(i);if(!Number.isNaN(x)){v=Math.min(v,x);n++;}}return n?v:NaN;}
+export function nanmax(x){const a=asarray(x);let v=-Infinity,n=0;for(let i=0;i<a.size;i++){const x=a._valueAtFlat(i);if(!Number.isNaN(x)){v=Math.max(v,x);n++;}}return n?v:NaN;}
+export function nanstd(x,ddof=0){const a=asarray(x);const m=nanmean(a);let s=0,n=0;for(let i=0;i<a.size;i++){const v=a._valueAtFlat(i);if(!Number.isNaN(v)){s+=(v-m)**2;n++;}}return n>ddof?Math.sqrt(s/(n-ddof)):NaN;}
+
 export function outer(a, b) {
   const xa = flatten(a);
   const xb = flatten(b);
@@ -429,5 +436,5 @@ export function cross(a, b) {
  * Public NumPy exports: numpy.
  * @public
  */
-export const numpy=Object.freeze({NDArray,array,asarray,zeros,ones,full,arange,linspace,eye,add,subtract,multiply,divide,power,maximum,minimum,exp,log,sqrt,sin,cos,tan,abs,floor,ceil,round,negative,sum,mean,std,var:var_,min,max,dot,matmul,einsum,prod,cumsum,diff,clip,where,zerosLike,onesLike,isfinite,isnan,all,any,argmax,argmin,quantile,percentile,concatenate,stack,vstack,hstack,diag,trace,random,default_rng,encodeNPY,decodeNPY,sort,argsort,unique,squeeze,expandDims,flatten,ravel,repeat,tile,flip,roll,nonzero,countNonzero,cumprod,median,isclose,allclose,arrayEqual,outer,inner,cross});
+export const numpy=Object.freeze({NDArray,array,asarray,zeros,ones,full,arange,linspace,eye,add,subtract,multiply,divide,power,maximum,minimum,exp,log,sqrt,sin,cos,tan,abs,floor,ceil,round,negative,sum,mean,std,var:var_,min,max,dot,matmul,einsum,prod,cumsum,diff,clip,where,zerosLike,onesLike,isfinite,isnan,all,any,argmax,argmin,quantile,percentile,concatenate,stack,vstack,hstack,diag,trace,random,default_rng,encodeNPY,decodeNPY,sort,argsort,unique,squeeze,expandDims,flatten,ravel,repeat,tile,flip,roll,nonzero,countNonzero,cumprod,median,isclose,allclose,arrayEqual,outer,inner,cross,nansum,nanmean,nanmin,nanmax,nanstd});
 export default numpy;

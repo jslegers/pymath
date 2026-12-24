@@ -56,6 +56,11 @@ This is the public API exported by `pymath/numpy` and the package's `np` namespa
 | `min` | Function / class | NumPy operation min. Arguments: see source signature. See implementation edge-case behavior. |
 | `minimum` | Function / class | NumPy operation minimum. Arguments: see source signature. See implementation edge-case behavior. |
 | `multiply` | Function / class | NumPy operation multiply. Arguments: see source signature. See implementation edge-case behavior. |
+| `nanmax` | Function / class | NumPy operation nanmax. Arguments: `nanmax(x)`. See implementation edge-case behavior. |
+| `nanmean` | Function / class | NumPy operation nanmean. Arguments: `nanmean(x)`. See implementation edge-case behavior. |
+| `nanmin` | Function / class | NumPy operation nanmin. Arguments: `nanmin(x)`. See implementation edge-case behavior. |
+| `nanstd` | Function / class | NumPy operation nanstd. Arguments: `nanstd(x,ddof=0)`. See implementation edge-case behavior. |
+| `nansum` | Function / class | NumPy operation nansum. Arguments: `nansum(x)`. See implementation edge-case behavior. |
 | `negative` | Function / class | NumPy operation negative. Arguments: see source signature. See implementation edge-case behavior. |
 | `nonzero` | Function / class | NumPy operation nonzero. Arguments: `nonzero(x)`. See implementation edge-case behavior. |
 | `numpy` | Namespace / object | NumPy operation numpy. Arguments: see source signature. See implementation edge-case behavior. |
@@ -78,7 +83,7 @@ This is the public API exported by `pymath/numpy` and the package's `np` namespa
 | `stack` | Function / class | NumPy operation stack. Arguments: `stack(xs,axis=0)`. See implementation edge-case behavior. |
 | `std` | Function / class | NumPy operation std. Arguments: see source signature. See implementation edge-case behavior. |
 | `subtract` | Function / class | NumPy operation subtract. Arguments: see source signature. See implementation edge-case behavior. |
-| `sum` | Function / class | NumPy operation sum. Arguments: `sum(axis)`. See implementation edge-case behavior. |
+| `sum` | Function / class | NumPy operation sum. Arguments: `sum(x,a)`. See implementation edge-case behavior. |
 | `tan` | Function / class | NumPy operation tan. Arguments: see source signature. See implementation edge-case behavior. |
 | `tile` | Function / class | NumPy operation tile. Arguments: `tile(x, reps)`. See implementation edge-case behavior. |
 | `trace` | Function / class | NumPy operation trace. Arguments: see source signature. See implementation edge-case behavior. |

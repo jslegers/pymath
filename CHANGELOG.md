@@ -64,3 +64,10 @@ Notable changes to pymath are documented here.
 - Added NumPy helpers (`sort`, `argsort`, `unique`, `squeeze`, `expandDims`, `flatten`, `ravel`, `repeat`, `tile`, `flip`, `roll`, `nonzero`, `countNonzero`, `cumprod`, `median`, `isclose`, `allclose`, `arrayEqual`, `outer`, `inner`, `cross`) in `src/science/ndarray.js` and re-exported from `src/index.js`.
 - Added pandas DataFrame methods (`rename`, `dropDuplicates`, `sample`, `assign`, `resetIndex`, `nunique`, `valueCounts`, `cumsum`, `corr`) in `src/science/dataframe.js`.
 - Added `tests/completeness.test.js`.
+
+## Unreleased
+
+- Optimized contiguous NDArray traversal and elementwise broadcasting to avoid repeated stride-array allocation in hot loops.
+- Added flattened NaN-aware NumPy reductions: `nansum`, `nanmean`, `nanmin`, `nanmax`, and `nanstd`.
+- Added `Series.pctChange()` and `DataFrame.duplicated()` with first/last retention semantics.
+- Added regression tests and regenerated the NumPy/pandas API references.
