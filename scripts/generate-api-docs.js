@@ -66,6 +66,37 @@ function mathDescription(name) {
   return descriptions[name] ?? `Public numerical helper ${name}.`;
 }
 
+
+import fs from "node:fs";
+const sigMap = new Map();
+function collectSigs(filePath, classPrefix = "") {
+  const src = fs.readFileSync(filePath, "utf8");
+  for (const m of src.matchAll(/export\s+(?:async\s+)?function\s+([A-Za-z0-9_$]+)\s*\(([^)]*)\)/g)) {
+    sigMap.set(m[1], `(${m[2].trim()})`);
+  }
+  for (const m of src.matchAll(/export\s+const\s+([A-Za-z0-9_$]+)\s*=\s*(?:async\s*)?\(([^)]*)\)\s*=>/g)) {
+    sigMap.set(m[1], `(${m[2].trim()})`);
+  }
+  for (const cm of src.matchAll(/class\s+(NDArray|Series|DataFrame)\b[^{]*\{/g)) {
+    const cname = cm[1];
+    let depth = 1, i = cm.index + cm[0].length;
+    while (i < src.length && depth > 0) {
+      if (src[i] === "{") depth++;
+      else if (src[i] === "}") depth--;
+      i++;
+    }
+    const body = src.slice(cm.index + cm[0].length, i - 1);
+    for (const mm of body.matchAll(/^\s*(?:static\s+)?(?:get\s+|set\s+)?([A-Za-z0-9_$]+)\s*\(([^)]*)\)\s*\{/gm)) {
+      const mname = mm[1];
+      if (["if", "for", "while", "switch", "catch"].includes(mname)) continue;
+      sigMap.set(`${cname}.${mname}`, `(${mm[2].trim()})`);
+      if (!sigMap.has(mname)) sigMap.set(mname, `(${mm[2].trim()})`);
+    }
+  }
+}
+collectSigs(resolve(root, "src/science/ndarray.js"));
+collectSigs(resolve(root, "src/science/dataframe.js"));
+
 function describe(name, group) {
   const map = {
     NDArray: "N-dimensional typed-array container with shape-aware operations and shared-buffer views.",
@@ -90,7 +121,9 @@ function describe(name, group) {
     pandas: "Namespace containing the pandas-compatible DataFrame and Series API.",
   };
   if (map[name]) return map[name];
-  return `${group} operation ${name}. See the implementation for supported arguments and edge-case behavior.`;
+  const sig = sigMap.get(`${group}.${name}`) || sigMap.get(name);
+  const argsText = sig ? `Arguments: \`${name}${sig}\`.` : "Arguments: see source signature.";
+  return `${group} operation ${name}. ${argsText} See implementation edge-case behavior.`;
 }
 
 function methodNames(klass) {
