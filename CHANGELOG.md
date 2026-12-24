@@ -58,3 +58,9 @@ Notable changes to pymath are documented here.
 
 - Added Python-style file I/O utilities for browser/universal (`src/io/files.js`, exported as `pymath/io` and `files`) and Node.js (`src/node/io.js`, exported as `pymath/node/io` and `nodeIO`).
 - Added round-trip tests in `tests/io.test.js`.
+
+## Unreleased (NumPy & pandas Completeness)
+
+- Added NumPy helpers (`sort`, `argsort`, `unique`, `squeeze`, `expandDims`, `flatten`, `ravel`, `repeat`, `tile`, `flip`, `roll`, `nonzero`, `countNonzero`, `cumprod`, `median`, `isclose`, `allclose`, `arrayEqual`, `outer`, `inner`, `cross`) in `src/science/ndarray.js` and re-exported from `src/index.js`.
+- Added pandas DataFrame methods (`rename`, `dropDuplicates`, `sample`, `assign`, `resetIndex`, `nunique`, `valueCounts`, `cumsum`, `corr`) in `src/science/dataframe.js`.
+- Added `tests/completeness.test.js`.

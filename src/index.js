@@ -53,3 +53,4 @@ export { SharedStorage, createSharedColumnView, normalizeDtype, promoteDtypes, D
 export { apiParity, io, seriesToNDArray, dataframeToNDArray, ndarrayToDataFrame } from "./compat.js";
 export { sharedStorageToNDArray, dataFrameFromSharedColumns, summarizeSharedColumn, dataFrameToSharedColumns } from "./science/table_ops.js";
 export * as files from "./io/files.js";
+export { sort, argsort, unique, squeeze, expandDims, flatten, ravel, repeat, tile, flip, roll, nonzero, countNonzero, cumprod, median, isclose, allclose, arrayEqual, outer, inner, cross } from "./science/ndarray.js";
