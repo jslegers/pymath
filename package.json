@@ -18,6 +18,7 @@
     "./dataframe": "./src/science/dataframe.js",
     "./serialization": "./src/science/serialization.js",
     "./performance": "./src/science/performance.js",
+    "./advanced": "./src/science/advanced.js",
     "./arrow": "./src/science/arrow.js",
     "./storage": "./src/science/storage.js",
     "./compat": "./src/compat.js",
@@ -39,7 +40,9 @@
     "test:browser:edge": "playwright test --project=edge",
     "ci": "npm test && npm run test:browser && npm run check && npm run check:cpython && npm run oracle",
     "docs:api": "node scripts/generate-api-docs.js",
-    "prepare": "node scripts/install-git-hooks.js"
+    "prepare": "node scripts/install-git-hooks.js",
+    "bench:compare": "node benchmarks/compare.js",
+    "bench:python": "python benchmarks/compare.py"
   },
   "devDependencies": {
     "@playwright/test": "^1.55.0"

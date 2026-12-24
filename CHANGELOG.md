@@ -71,3 +71,11 @@ Notable changes to pymath are documented here.
 - Added flattened NaN-aware NumPy reductions: `nansum`, `nanmean`, `nanmin`, `nanmax`, and `nanstd`.
 - Added `Series.pctChange()` and `DataFrame.duplicated()` with first/last retention semantics.
 - Added regression tests and regenerated the NumPy/pandas API references.
+
+## Next-generation numerical and tabular APIs
+
+- Added gather/scatter indexing helpers, masked arrays, and matrix linear algebra utilities.
+- Expanded FFT coverage with arbitrary-length transforms, real transforms, frequency bins, and 2-D transforms.
+- Added multi-key groupby, DataFrame rolling reductions, hierarchical MultiIndex metadata, and binary-search as-of joins.
+- Added a reusable typed-array memory pool, optional WASM-kernel registration, worker-pool-aware parallel mapping, and deferred LazyArray evaluation.
+- Added equivalent JavaScript and Python NumPy/pandas benchmark harnesses and focused regression tests.

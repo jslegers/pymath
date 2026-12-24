@@ -243,3 +243,7 @@ After `npm install` (or `npm run prepare`) configures the repository's
 `.githooks` directory, the pre-commit hook regenerates and stages the API
 Markdown files automatically. To configure hooks manually, run
 `git config core.hooksPath .githooks`.
+
+## Advanced numerical and tabular APIs
+
+See [Next-generation APIs](docs/NEXT-GENERATION-APIS.md) for masked arrays, advanced gather/scatter, linear algebra, arbitrary-length FFT helpers, multi-key groupby, DataFrame rolling windows, as-of joins, MultiIndex metadata, runtime memory pooling, lazy evaluation, optional WASM kernels, and comparable benchmark commands.
