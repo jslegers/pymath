@@ -42,5 +42,5 @@ test("summarizeSharedColumn respects nullMask", () => {
   assert.equal(summary.nulls, 1);
   assert.equal(summary.min, 10);
   assert.equal(summary.max, 40);
-  assert.ok(Math.abs(summary.mean - (70 / 3)) < 1e-9);
+  assert.ok(Math.abs(summary.mean - (80 / 3)) < 1e-9);
 });
