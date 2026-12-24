@@ -35,7 +35,7 @@ jobs:
         run: npm run oracle
 
   browser-tests:
-    name: Browser tests (Chromium, Node ${{ matrix.node-version }})
+    name: Browser tests (Chromium & Firefox, Node ${{ matrix.node-version }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -50,9 +50,10 @@ jobs:
           node-version: ${{ matrix.node-version }}
       - name: Install dependencies
         run: npm install
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium firefox
-        npx playwright install msedge || true
+      - name: Install Playwright browsers
+        run: |
+          npx playwright install --with-deps chromium firefox
+          npx playwright install msedge || true
       - name: Run browser tests
         run: npm run test:browser:all
 
