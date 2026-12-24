@@ -56,9 +56,10 @@ export function dataFrameFromSharedColumns(columnsMap, options = {}) {
   const entries = Object.entries(columnsMap);
   if (!entries.length) return new DataFrame([], options);
 
-  const canZeroCopy = entries.every(([, col]) => {
+  const nullMasksMap = options.nullMasks && typeof options.nullMasks === "object" ? options.nullMasks : null;
+  const canZeroCopy = entries.every(([name, col], idx) => {
     if (!col || !ArrayBuffer.isView(col.data)) return false;
-    const mask = options.nullMasks?.[0] ?? col.nullMask ?? null;
+    const mask = nullMasksMap?.[name] ?? nullMasksMap?.[idx] ?? col.nullMask ?? null;
     const off = col.offset ?? 0;
     return !hasActiveMask(mask) && off === 0;
   });

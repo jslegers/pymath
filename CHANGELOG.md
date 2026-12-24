@@ -40,3 +40,13 @@ Notable changes to pymath are documented here.
 - Restored and fixed YAML syntax in `.github/workflows/ci.yml` for Chromium and Firefox Playwright installation.
 - Expanded `README.md`, `CONTRIBUTING.md`, and `CHANGELOG.md` with cross-browser CI notes and commenting guidelines.
 - Added inline comments and docstrings across core source, worker, script, and Rust files.
+## Unreleased (Browser Performance)
+
+- Added optional `transferList` support to browser `WorkerPool.run()` for zero-copy `ArrayBuffer` transfers.
+- Updated `src/workers/compute-worker.js` to optionally transfer returned `ArrayBufferView` buffers back to the main thread.
+- Added `Float64Array` fast-path reuse (`toF64`) in `src/wasm/backend.js` to avoid redundant copies.
+## Unreleased (Browser Zero-Copy & Adaptive Selection)
+
+- Fixed per-column `nullMasks` lookup in `dataFrameFromSharedColumns()` (`src/science/table_ops.js`) so unmasked columns with `offset === 0` keep zero-copy paths active.
+- Forwarded `transferResult` from `WorkerPool.run()` (`src/runtime/worker-pool.js`) to the browser compute worker.
+- Preallocated timing arrays and tightened median selection in `selectBackend()` (`src/runtime/adaptive.js`).
