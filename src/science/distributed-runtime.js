@@ -96,3 +96,83 @@ export async function executeAdaptivePartitions(partitions, workers, execute, { 
   }));
   return output;
 }
+
+/** In-memory membership registry for a single discovery service process. */
+export function createClusterRegistry({ leaseMs = 15_000, now = () => Date.now() } = {}) {
+  if (!Number.isFinite(leaseMs) || leaseMs < 100) throw new RangeError('leaseMs must be >= 100');
+  const members = new Map();
+  const prune = () => { const t = now(); for (const [id, node] of members) if (node.expiresAt <= t) members.delete(id); };
+  return Object.freeze({
+    register(node) {
+      if (!node || typeof node.id !== 'string' || !node.id.trim() || typeof node.endpoint !== 'string' || !/^https?:\/\//.test(node.endpoint)) throw new TypeError('node requires a non-empty id and HTTP(S) endpoint');
+      const record = Object.freeze({ id: node.id, endpoint: node.endpoint.replace(/\/$/, ''), labels: { ...(node.labels ?? {}) }, registeredAt: now(), lastHeartbeat: now(), expiresAt: now() + leaseMs });
+      members.set(record.id, record); return record;
+    },
+    heartbeat(id) { prune(); const node = members.get(id); if (!node) return false; const updated = Object.freeze({ ...node, lastHeartbeat: now(), expiresAt: now() + leaseMs }); members.set(id, updated); return true; },
+    unregister(id) { return members.delete(id); },
+    discover({ labels = null } = {}) { prune(); return [...members.values()].filter(n => !labels || Object.entries(labels).every(([k, v]) => n.labels[k] === v)).map(({ expiresAt, ...node }) => node); },
+    prune
+  });
+}
+
+/** HTTP API for a discovery registry. Mount on a trusted network and provide authorize. */
+export function createClusterRegistryHandler(registry, { authorize = null, maxBodyBytes = 64 * 1024 } = {}) {
+  if (!registry?.register || !registry?.discover) throw new TypeError('a cluster registry is required');
+  return async (request, response) => {
+    const path = new URL(request.url, 'http://localhost').pathname;
+    if (!path.startsWith('/cluster/')) { response.writeHead(404); response.end(); return; }
+    if (authorize && !(await authorize(request))) { response.writeHead(401); response.end('unauthorized'); return; }
+    const send = (status, data) => { const body = JSON.stringify(data); response.writeHead(status, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) }); response.end(body); };
+    try {
+      if (request.method === 'GET' && path === '/cluster/workers') { send(200, { workers: registry.discover() }); return; }
+      if (request.method === 'POST' && path === '/cluster/register') {
+        let body = '', size = 0; for await (const chunk of request) { size += chunk.length; if (size > maxBodyBytes) { send(413, { error: 'payload too large' }); return; } body += chunk; }
+        send(201, registry.register(JSON.parse(body))); return;
+      }
+      const match = path.match(/^\/cluster\/workers\/([^/]+)\/heartbeat$/);
+      if (request.method === 'POST' && match) { const ok = registry.heartbeat(decodeURIComponent(match[1])); send(ok ? 200 : 404, { ok }); return; }
+      const remove = path.match(/^\/cluster\/workers\/([^/]+)$/);
+      if (request.method === 'DELETE' && remove) { const ok = registry.unregister(decodeURIComponent(remove[1])); send(ok ? 200 : 404, { ok }); return; }
+      send(404, { error: 'not found' });
+    } catch (error) { send(400, { error: error?.message ?? String(error) }); }
+  };
+}
+
+/** Client for the HTTP discovery service; registration leases are refreshed by heartbeat calls. */
+export function createHttpServiceDiscovery({ registryUrl, fetchImpl = globalThis.fetch, headers = {} } = {}) {
+  if (typeof registryUrl !== 'string' || !/^https?:\/\//.test(registryUrl) || typeof fetchImpl !== 'function') throw new TypeError('registryUrl and fetch implementation are required');
+  const base = registryUrl.replace(/\/$/, '');
+  const request = async (path, init = {}) => { const response = await fetchImpl(`${base}${path}`, { ...init, headers: { 'content-type': 'application/json', ...headers, ...(init.headers ?? {}) } }); if (!response.ok) throw new Error(`discovery service returned HTTP ${response.status}`); return response.status === 204 ? null : response.json(); };
+  return Object.freeze({
+    register: node => request('/cluster/register', { method: 'POST', body: JSON.stringify(node) }),
+    heartbeat: id => request(`/cluster/workers/${encodeURIComponent(id)}/heartbeat`, { method: 'POST' }),
+    unregister: id => request(`/cluster/workers/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    async discover(options = {}) { const result = await request('/cluster/workers'); return options.labels ? result.workers.filter(n => Object.entries(options.labels).every(([k, v]) => n.labels?.[k] === v)) : result.workers; }
+  });
+}
+
+/** Execute partitions with retry, worker quarantine and optional durable checkpoint hooks. */
+export async function executeFaultTolerantPartitions(partitions, workers, execute, { maxRetries = 2, signal = null, checkpoint = null, onEvent = null } = {}) {
+  if (!Array.isArray(partitions) || !Array.isArray(workers) || !workers.length || typeof execute !== 'function') throw new TypeError('partitions, workers and execute are required');
+  const healthy = [...workers], results = new Array(partitions.length), failures = new Map(); let cursor = 0;
+  const run = async () => { while (true) {
+    if (signal?.aborted) throw signal.reason ?? new Error('execution aborted');
+    const index = cursor++; if (index >= partitions.length) return;
+    const task = partitions[index], taskId = String(task?.id ?? index); let attempt = 0, lastError;
+    while (attempt <= maxRetries && healthy.length) {
+      const worker = healthy[(index + attempt) % healthy.length];
+      try {
+        const cached = await checkpoint?.get?.(taskId); if (cached !== undefined && cached !== null) { results[index] = cached; break; }
+        const value = await execute(task, worker, { taskId, attempt, signal });
+        await checkpoint?.set?.(taskId, value); results[index] = value; onEvent?.({ type: 'partition-complete', taskId, worker, attempt }); lastError = null; break;
+      } catch (error) {
+        lastError = error; failures.set(worker, (failures.get(worker) ?? 0) + 1); onEvent?.({ type: 'partition-failed', taskId, worker, attempt, error });
+        if (failures.get(worker) >= 2 && healthy.length > 1) { healthy.splice(healthy.indexOf(worker), 1); onEvent?.({ type: 'worker-quarantined', worker }); }
+        attempt++;
+      }
+    }
+    if (lastError) throw new Error(`partition ${taskId} failed after ${attempt} attempt(s): ${lastError.message}`, { cause: lastError });
+  } };
+  await Promise.all(Array.from({ length: Math.min(workers.length, partitions.length) }, run));
+  return results;
+}

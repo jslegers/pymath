@@ -1,0 +1,40 @@
+name: Performance regression
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/cache@v4
+        with:
+          path: .bench-baseline.json
+          key: pymath-bench-${{ runner.os }}-${{ github.ref_name }}-${{ github.run_id }}
+          restore-keys: |
+            pymath-bench-${{ runner.os }}-${{ github.ref_name }}-
+            pymath-bench-${{ runner.os }}-main-
+      - run: npm test
+      - name: Compare with most recent cached baseline
+        env:
+          PYMATH_BENCH_BASELINE: .bench-baseline.json
+          PYMATH_MAX_SLOWDOWN: '1.20'
+        run: |
+          if [ -f .bench-baseline.json ]; then
+            node benchmarks/compare.js
+          else
+            echo 'No prior benchmark baseline found; recording the first baseline.'
+          fi
+      - name: Record current benchmark baseline
+        run: node benchmarks/compare.js > .bench-baseline.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pymath-performance-${{ github.run_id }}
+          path: .bench-baseline.json

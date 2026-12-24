@@ -30,8 +30,9 @@ fn main(@builtin(global_invocation_id) gid:vec3<u32>, @builtin(local_invocation_
  if(row<p.m && col<p.n){C[row*p.n+col]=acc;}
 }`
 
-export async function webgpuMatmul(a, b, m, k, n, { device: suppliedDevice = null } = {}) {
+export async function webgpuMatmul(a, b, m, k, n, { device: suppliedDevice = null, tileSize = 16 } = {}) {
   for (const [name, value] of Object.entries({ m, k, n })) if (!Number.isInteger(value) || value < 0) throw new RangeError(`${name} must be a non-negative integer`);
+  if (![8, 16].includes(tileSize)) throw new RangeError('tileSize must be 8 or 16');
   if (a.length !== m*k || b.length !== k*n) throw new RangeError('matrix dimensions do not match buffers');
   const owned = suppliedDevice ? null : await createWebGPUDevice();
   const device = suppliedDevice ?? owned.device;
@@ -45,10 +46,11 @@ export async function webgpuMatmul(a, b, m, k, n, { device: suppliedDevice = nul
   try {
     device.queue.writeBuffer(A,0,Float32Array.from(a)); device.queue.writeBuffer(B,0,Float32Array.from(b));
     device.queue.writeBuffer(U,0,new Uint32Array([m,k,n,0]));
-    const module=device.createShaderModule({code:WGSL});
+    const shader = tileSize === 16 ? WGSL : WGSL.replaceAll('16', String(tileSize));
+    const module=device.createShaderModule({code:shader});
     const pipeline=device.createComputePipeline({layout:'auto',compute:{module,entryPoint:'main'}});
     const bind=device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:A}},{binding:1,resource:{buffer:B}},{binding:2,resource:{buffer:C}},{binding:3,resource:{buffer:U}}]});
-    const encoder=device.createCommandEncoder(); const pass=encoder.beginComputePass(); pass.setPipeline(pipeline); pass.setBindGroup(0,bind); pass.dispatchWorkgroups(Math.ceil(n/16),Math.ceil(m/16)); pass.end(); encoder.copyBufferToBuffer(C,0,R,0,Math.max(4,m*n*4)); device.queue.submit([encoder.finish()]);
+    const encoder=device.createCommandEncoder(); const pass=encoder.beginComputePass(); pass.setPipeline(pipeline); pass.setBindGroup(0,bind); pass.dispatchWorkgroups(Math.ceil(n/tileSize),Math.ceil(m/tileSize)); pass.end(); encoder.copyBufferToBuffer(C,0,R,0,Math.max(4,m*n*4)); device.queue.submit([encoder.finish()]);
     await R.mapAsync(GPUMapMode.READ); const result=Float32Array.from(new Float32Array(R.getMappedRange()).slice(0,m*n)); R.unmap(); return result;
   } finally { for(const buffer of [A,B,C,U,R]) buffer.destroy(); if(owned) owned.destroy(); }
 }
@@ -215,4 +217,23 @@ export async function webgpuFactorize(matrix, { method = 'lu', device: suppliedD
     if (method === 'qr') return { method, backend: 'webgpu', Q: factor, R: Array.from({ length: n }, (_, r) => Array.from(raw.slice(nn + r * n, nn + (r + 1) * n))) };
     return { method, backend: 'webgpu', L: factor };
   } finally { input.destroy(); output.destroy(); params.destroy(); staging.destroy(); if (owned) owned.destroy(); }
+}
+
+
+/** Benchmark supported GEMM tile configurations on the supplied WebGPU device.
+ * Returns measurements and the fastest valid configuration; it does not persist a cache.
+ */
+export async function tuneWebGPUGemm(a, b, m, k, n, { device, candidates = [8, 16], warmup = 1, repeats = 3 } = {}) {
+  if (!device?.createBuffer) throw new TypeError('an existing WebGPU device is required');
+  if (!Array.isArray(candidates) || !candidates.length || candidates.some(x => ![8, 16].includes(x)) || !Number.isInteger(warmup) || warmup < 0 || !Number.isInteger(repeats) || repeats < 1) throw new RangeError('invalid tuning candidates, warmup or repeats');
+  const results = [];
+  for (const tileSize of [...new Set(candidates)]) {
+    for (let i = 0; i < warmup; i++) await webgpuMatmul(a, b, m, k, n, { device, tileSize });
+    const times = [];
+    for (let i = 0; i < repeats; i++) { const start = performance.now(); await webgpuMatmul(a, b, m, k, n, { device, tileSize }); times.push(performance.now() - start); }
+    times.sort((x, y) => x - y); results.push({ tileSize, medianMs: times[Math.floor(times.length / 2)], samplesMs: times });
+  }
+  results.sort((x, y) => x.medianMs - y.medianMs);
+  const info = await device.adapterInfo?.requestAdapterInfo?.().catch?.(() => null);
+  return Object.freeze({ selectedTileSize: results[0].tileSize, medianMs: results[0].medianMs, device: info ?? null, candidates: results, note: 'Measured end-to-end WebGPU dispatch and readback; repeat on a stable device for reliable tuning.' });
 }

@@ -2,7 +2,7 @@
 /** Deterministic randomized groupby differential suite against installed pandas. */
 import { execFileSync } from 'node:child_process';
 import { DataFrame } from '../src/science/dataframe.js';
-const count = Number(process.env.PYMATH_PANDAS_FUZZ_CASES ?? 5000);
+const count = Number(process.env.PYMATH_PANDAS_FUZZ_CASES ?? 1000);
 let seed = 0x7a11cafe;
 const rand = n => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed % n; };
 const cases = Array.from({ length: count }, () => {

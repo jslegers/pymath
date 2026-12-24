@@ -269,3 +269,7 @@ See [production runtime notes](docs/PRODUCTION-RUNTIME.md) for mixed advanced in
 ## v17 deep engineering
 
 See [Production v17 engineering notes](docs/PRODUCTION-V17.md) for multi-host HTTP partition workers, adaptive partition planning, memory profiling and differential testing. Run `npm run test:v17`, `npm run test:differential:fuzz` (20,000 NumPy cases by default), and `npm run test:pandas:fuzz` (5,000 pandas cases by default).
+
+## v18 engineering APIs
+
+See [docs-PRODUCTION-V18.md](./docs-PRODUCTION-V18.md) for cluster discovery, retry/checkpoint execution, heap snapshot analysis, memory-growth detection and WebGPU GEMM tuning. The document also lists the GPU factorization, multi-host deployment and pandas compatibility limitations explicitly.

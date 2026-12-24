@@ -64,7 +64,7 @@ export { readCSVChunks, writeCSVChunks } from './science/out_of_core.js';
 export { Categorical } from './science/dataframe.js';
 export { scanParquetBatches } from './science/parquet.js';
 export { profileWorkload, multiDeviceMap, distributedShuffle, executeDistributedPartitions, runCheckpointedTasks, createMemoryCheckpointStore, createFileCheckpointStore } from './science/production.js';
-export { webgpuFactorize } from './science/webgpu.js';
+export { webgpuFactorize, tuneWebGPUGemm } from './science/webgpu.js';
 
-export { createHttpPartitionTransport, createPartitionWorkerHandler, planAdaptivePartitions, executeAdaptivePartitions } from './science/distributed-runtime.js';
-export { captureMemorySnapshot, compareMemorySnapshots, profileMemory } from './science/memory-profiler.js';
+export { createHttpPartitionTransport, createPartitionWorkerHandler, planAdaptivePartitions, executeAdaptivePartitions, createClusterRegistry, createClusterRegistryHandler, createHttpServiceDiscovery, executeFaultTolerantPartitions } from './science/distributed-runtime.js';
+export { captureMemorySnapshot, compareMemorySnapshots, profileMemory, writeHeapSnapshot, analyzeHeapSnapshot, detectMemoryLeak } from './science/memory-profiler.js';
