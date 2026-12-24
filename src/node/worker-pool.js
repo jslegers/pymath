@@ -1,4 +1,5 @@
 import { Worker } from "node:worker_threads";
+import { fileURLToPath } from "node:url";
 import { availableParallelism } from "node:os";
 
 const DEFAULT_WORKER_URL = new URL("./compute-worker.js", import.meta.url);
@@ -13,8 +14,7 @@ export class NodeWorkerPool {
   constructor({
     size = Math.max(1, Math.min(4, availableParallelism() - 1)),
     workerURL = DEFAULT_WORKER_URL,
-    resourceLimits,
-    workerName = "pymath-worker"
+    resourceLimits
   } = {}) {
     if (!Number.isInteger(size) || size < 1) {
       throw new RangeError("worker pool size must be a positive integer");
@@ -23,32 +23,30 @@ export class NodeWorkerPool {
     this.workers = [];
     this.pending = new Map();
     this.nextId = 1;
-    this.cursor = 0;
     this.closed = false;
     this.resourceLimits = resourceLimits;
-    this.workerName = workerName;
 
     const url = workerURL instanceof URL ? workerURL : new URL(workerURL, `file://${process.cwd()}/`);
     for (let index = 0; index < size; index += 1) this.#spawn(url);
   }
 
   #spawn(url) {
-    const worker = new Worker(url, {
-      name: `${this.workerName}-${this.workers.length}`,
-      resourceLimits: this.resourceLimits,
-      // Do not inherit the parent's execArgv. Test runners and embedders may
-      // inject process-only or CLI-only flags that Worker rejects (for example
-      // --test, --trace-event-file-pattern, or security/runtime flags).
-      // This worker is a plain .js ES module and needs no inherited flags.
+    const workerOptions = {
+      // Module workers and an explicit empty execArgv work consistently on
+      // Node 20+ and prevent test-runner flags leaking into child workers.
+      type: "module",
       execArgv: []
-    });
-    const record = { worker, alive: true };
+    };
+    if (this.resourceLimits) workerOptions.resourceLimits = this.resourceLimits;
+    const worker = new Worker(fileURLToPath(url), workerOptions);
+    const record = { worker, alive: true, pendingCount: 0 };
     this.workers.push(record);
 
     worker.on("message", (message) => {
       const task = this.pending.get(message?.id);
       if (!task || task.record !== record) return;
       this.pending.delete(message.id);
+      record.pendingCount = Math.max(0, record.pendingCount - 1);
       if (message.error) {
         const error = new Error(message.error.message);
         error.name = message.error.name || "Error";
@@ -59,7 +57,6 @@ export class NodeWorkerPool {
     });
 
     worker.on("error", (error) => this.#retire(record, error));
-    worker.on("messageerror", (error) => this.#retire(record, error));
     worker.on("exit", (code) => {
       if (record.alive) {
         const reason = new Error(`Worker exited unexpectedly with code ${code}`);
@@ -75,6 +72,7 @@ export class NodeWorkerPool {
     for (const [id, task] of this.pending) {
       if (task.record === record) {
         this.pending.delete(id);
+        record.pendingCount = Math.max(0, record.pendingCount - 1);
         task.reject(error);
       }
     }
@@ -91,22 +89,19 @@ export class NodeWorkerPool {
       return Promise.reject(new TypeError("payload must be an object"));
     }
 
-    // Prefer the least-loaded worker; round-robin breaks ties to avoid
-    // repeatedly favouring the first worker when tasks complete together.
-    const loads = new Map(active.map((record) => [record, 0]));
-    for (const task of this.pending.values()) {
-      if (loads.has(task.record)) loads.set(task.record, loads.get(task.record) + 1);
-    }
-    const minimumLoad = Math.min(...loads.values());
-    const leastLoaded = active.filter((record) => loads.get(record) === minimumLoad);
-    const record = leastLoaded[this.cursor++ % leastLoaded.length];
+    const record = active.reduce((best, candidate) =>
+      candidate.pendingCount < best.pendingCount ? candidate : best
+    );
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject, record });
+      record.pendingCount += 1;
       try {
-        record.worker.postMessage({ id, operation, ...payload }, transferList);
+        // Put reserved protocol fields last so payload cannot spoof them.
+        record.worker.postMessage({ ...payload, id, operation }, transferList);
       } catch (error) {
         this.pending.delete(id);
+        record.pendingCount = Math.max(0, record.pendingCount - 1);
         reject(error);
       }
     });
@@ -117,6 +112,7 @@ export class NodeWorkerPool {
     this.closed = true;
     const error = new Error("worker pool closed before task completed");
     for (const task of this.pending.values()) task.reject(error);
+    for (const record of this.workers) record.pendingCount = 0;
     this.pending.clear();
     const workers = this.workers.splice(0);
     for (const record of workers) record.alive = false;

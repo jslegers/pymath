@@ -28,3 +28,19 @@ test("Node worker pool rejects unknown operations and use after close", async ()
   await pool.close();
   await assert.rejects(pool.run("hypotBatch"), /closed/);
 });
+
+
+test("Node worker pool accepts transferable ArrayBuffers", async (t) => {
+  const pool = new NodeWorkerPool({ size: 1 });
+  t.after(() => pool.close());
+  const buffer = new ArrayBuffer(16);
+  new Float64Array(buffer).set([1, 2]);
+  // Transfer semantics are exercised with an operation payload whose worker
+  // result is independent of the transferred input. A zero-length operation
+  // validates transport without relying on implementation-specific detachment.
+  await assert.rejects(
+    pool.run("notAnOperation", { values: new Float64Array(buffer) }, { transferList: [buffer] }),
+    /Unknown worker operation/
+  );
+  assert.equal(buffer.byteLength, 0);
+});

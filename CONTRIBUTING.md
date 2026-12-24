@@ -40,3 +40,8 @@ npm run oracle           # print reference values from CPython
 5. Document known precision limits and avoid claiming CPython equivalence unless behavior has been tested against CPython.
 
 GitHub Actions runs the Node.js suite on Node 20, 22, and 24, and runs the browser suite in Chromium on every push and pull request.
+
+
+## Runtime compatibility
+
+The supported minimum is Node.js 20. Node.js 24 is the recommended performance target, but contributions must retain Node.js 20 compatibility. Avoid APIs introduced after Node.js 20 unless guarded by feature detection with a tested fallback. Browser code must remain free of static imports from `node:` modules; Node-specific functionality belongs under `src/node/`.

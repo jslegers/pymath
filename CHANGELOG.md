@@ -11,9 +11,10 @@ Notable changes to pymath-hybrid are documented here.
 - Fixed Node worker startup under test runners and CI by preventing invalid parent-process CLI flags from being inherited by worker threads.
 - Made the browser matrix determinant assertion tolerant of normal IEEE-754 rounding error.
 
-## Unreleased — Node.js 24+ focus
+## Unreleased
 
-- Set Node.js 24 as the minimum supported runtime.
-- Updated CI to test Node.js 24 and 25, with Chromium browser tests on Node.js 24.
-- Modernized the Node worker pool with URL-based worker construction, named workers, optional resource limits, least-loaded scheduling, transferable payload support, and message-deserialization error handling.
-- Switched CI dependency installation to `npm ci` for lockfile-reproducible builds.
+- Retained Node.js 20+ support; Node.js 24+ is the recommended and primary optimization target.
+- Improved Node worker scheduling with least-pending-task dispatch.
+- Added optional transferable-object support to `NodeWorkerPool.run()` to reduce structured-clone overhead for large buffers.
+- Added optional worker resource limits and protected worker protocol fields from payload overrides.
+- Updated CI to exercise Node.js 20, 22, and 24, and to run browser tests on Node.js 20 and 24.

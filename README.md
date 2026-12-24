@@ -4,7 +4,7 @@ A JavaScript numerical toolkit with a Python-`math`-inspired scalar API, scienti
 
 ## Requirements
 
-- Node.js 24+ (ES modules; primary supported runtime)
+- Node.js 20+ (ES modules); Node.js 24+ is the recommended runtime
 - Python 3 for the CPython API audit and oracle script
 - Rust + `wasm-pack` only if you want to build the optional WASM module
 
@@ -53,7 +53,7 @@ This is not a drop-in, bit-for-bit CPython replacement. JavaScript uses binary64
 
 ## Node.js support
 
-The package supports Node.js 20+ without browser globals. The package root resolves to the Node entry point in Node.js and to the browser entry point in browser-aware bundlers. You can also import the Node entry explicitly:
+The package supports Node.js 20+ without browser globals. Node.js 24+ is the recommended runtime for current deployments; the implementation retains a Node 20-compatible code path and does not require Node 24-only APIs. The package root resolves to the Node entry point in Node.js and to the browser entry point in browser-aware bundlers. You can also import the Node entry explicitly:
 
 ```js
 import math, { Matrix, WorkerPool } from "pymath-hybrid";
@@ -68,7 +68,7 @@ try {
 }
 ```
 
-The Node worker pool uses `node:worker_threads`, Node 24 worker naming/resource limits, least-loaded scheduling, and optional transferable payload buffers; the browser pool remains exported from the browser entry point. The pool supports `hypotBatch` and `polynomialBatch`, uses structured cloning for task data, rejects tasks assigned to workers that fail, and should be closed when no longer needed. Run its tests with `npm run test:node` (or all tests with `npm test`).
+The Node worker pool uses `node:worker_threads`, least-loaded task dispatch, and optional transferable objects via the third `run()` options argument (`{ transferList }`). These APIs are supported on Node 20+, while Node 24 is the primary performance target. The browser pool remains exported from the browser entry point. The pool supports `hypotBatch` and `polynomialBatch`, uses structured cloning for task data, rejects tasks assigned to workers that fail, and should be closed when no longer needed. Run its tests with `npm run test:node` (or all tests with `npm test`).
 
 ## Browser testing and continuous integration
 
@@ -90,4 +90,4 @@ npm run oracle           # print CPython reference values
 npm run ci               # run all of the above in sequence
 ```
 
-GitHub Actions is configured in `.github/workflows/ci.yml`. It runs on every push and pull request. The Node.js job tests Node 24 and 25; the browser job installs Chromium and runs the Playwright suite. A failing check fails the workflow and blocks a green CI result. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and contribution guidance, and [SECURITY.md](SECURITY.md) for vulnerability reporting guidance.
+GitHub Actions is configured in `.github/workflows/ci.yml`. It runs on every push and pull request. The Node.js job tests Node 20, 22, and 24; the browser job runs on Node 24 and installs Chromium and runs the Playwright suite. A failing check fails the workflow and blocks a green CI result. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and contribution guidance, and [SECURITY.md](SECURITY.md) for vulnerability reporting guidance.
