@@ -3,6 +3,9 @@ let blasBackend=null,simdBackend=null;
 export function registerAccelerationBackend({blas=null,simd=null}={}){if(blas!==null&&typeof blas!=='function')throw new TypeError('blas must be a function');if(simd!==null&&typeof simd!=='function')throw new TypeError('simd must be a function');blasBackend=blas;simdBackend=simd;return getAccelerationInfo();}
 export function clearAccelerationBackends(){blasBackend=null;simdBackend=null;}
 export function acceleratedGemm(args){const backend=blasBackend??simdBackend;if(!backend)return null;const result=backend({...args,a:args.a,b:args.b});if(result&&typeof result.then==='function')throw new TypeError('acceleration backend must be synchronous');if(result==null)return null;return result instanceof Float64Array?result:Float64Array.from(result);}
+/** Cache-blocked Float64 GEMM fallback for large row-major matrices. */
+export function blockedGemm({a,b,m,k,n,blockSize=32}){if(a.length!==m*k||b.length!==k*n)throw new RangeError('matrix dimensions do not match buffers');const out=new Float64Array(m*n);for(let ii=0;ii<m;ii+=blockSize)for(let pp=0;pp<k;pp+=blockSize)for(let jj=0;jj<n;jj+=blockSize){const iEnd=Math.min(ii+blockSize,m),pEnd=Math.min(pp+blockSize,k),jEnd=Math.min(jj+blockSize,n);for(let i=ii;i<iEnd;i++)for(let p=pp;p<pEnd;p++){const v=a[i*k+p],base=i*n;for(let j=jj;j<jEnd;j++)out[base+j]+=v*b[p*n+j];}}return out;}
+
 export function getAccelerationInfo(){return Object.freeze({backend:blasBackend?'blas':simdBackend?'simd':'javascript',blas:!!blasBackend,simd:!!simdBackend,storage:'columnar-js-arrays',fallback:'pure-javascript'});}
 
 /** Reusable typed-array pool. Call release(buffer) when ownership ends. */
@@ -21,6 +24,9 @@ export function runKernel(name,args,fallback){const fn=wasmKernels[name];if(fn){
 
 /** Chunked parallel map using workers when supplied, with deterministic local fallback. */
 export async function parallelMap(values,mapper,{workerPool=null,chunkSize=16384}={}){const input=Array.from(values);if(!Number.isInteger(chunkSize)||chunkSize<1)throw new RangeError('chunkSize must be positive');if(workerPool?.map)return workerPool.map(input,mapper);const chunks=[];for(let i=0;i<input.length;i+=chunkSize)chunks.push(input.slice(i,i+chunkSize).map((v,j)=>mapper(v,i+j)));return chunks.flat();}
+
+/** Dispatch serializable operations to a browser WorkerPool or NodeWorkerPool. */
+export async function distributedMap(operation,chunks,{workerPool,payloadForChunk=(chunk)=>({values:chunk})}={}){if(!workerPool||typeof workerPool.run!=='function')throw new TypeError('distributedMap requires a worker pool with run()');if(!Array.isArray(chunks))throw new TypeError('chunks must be an array');return Promise.all(chunks.map(chunk=>workerPool.run(operation,payloadForChunk(chunk))));}
 
 /** Small deferred computation graph. Operations run once, on evaluate(). */
 export class LazyArray {

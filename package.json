@@ -1,6 +1,6 @@
 {
   "name": "pymath",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": false,
   "type": "module",
   "description": "A cross-platform JavaScript numerical toolkit with browser and Node.js worker support and an optional Rust/WebAssembly backend.",
@@ -18,6 +18,8 @@
     "./dataframe": "./src/science/dataframe.js",
     "./serialization": "./src/science/serialization.js",
     "./performance": "./src/science/performance.js",
+    "./webgpu": "./src/science/webgpu.js",
+    "./out-of-core": "./src/science/out_of_core.js",
     "./advanced": "./src/science/advanced.js",
     "./arrow": "./src/science/arrow.js",
     "./storage": "./src/science/storage.js",
@@ -30,7 +32,8 @@
     "test": "node --test",
     "bench": "node benchmarks/run.js",
     "build:wasm": "wasm-pack build rust --target web --out-dir ../src/wasm/pkg --release",
-    "check": "node --check src/science/ndarray.js && node --check src/science/dataframe.js && node --check src/science/performance.js && node --check src/science/serialization.js && node --check src/science/arrow.js && node --check src/index.js && node --check src/node/index.js && node --check src/node/worker-pool.js && node --check src/node/compute-worker.js && node --check src/runtime/worker-pool.js && node --check src/workers/compute-worker.js && node --check src/wasm/backend.js && node --check src/core/integer.js && node --check src/core/floating.js && node --check src/core/python-math.js && node --check src/science/matrix.js && node --check src/science/complex.js && node --check src/science/integration.js && node --check src/science/interpolation.js && node --check src/science/statistics.js && node --check src/science/fft.js && node --check tests/browser/browser.spec.js && node --check playwright.config.js && node --check scripts/serve-browser-tests.js && node --check src/science/storage.js && node --check src/compat.js",
+    "build:wasm:simd": "RUSTFLAGS=\"-C target-feature=+simd128\" wasm-pack build rust --target web --out-dir ../src/wasm/pkg --release",
+    "check": "node --check src/science/webgpu.js && node --check src/science/out_of_core.js && node --check src/science/ndarray.js && node --check src/science/dataframe.js && node --check src/science/performance.js && node --check src/science/serialization.js && node --check src/science/arrow.js && node --check src/index.js && node --check src/node/index.js && node --check src/node/worker-pool.js && node --check src/node/compute-worker.js && node --check src/runtime/worker-pool.js && node --check src/workers/compute-worker.js && node --check src/wasm/backend.js && node --check src/core/integer.js && node --check src/core/floating.js && node --check src/core/python-math.js && node --check src/science/matrix.js && node --check src/science/complex.js && node --check src/science/integration.js && node --check src/science/interpolation.js && node --check src/science/statistics.js && node --check src/science/fft.js && node --check tests/browser/browser.spec.js && node --check playwright.config.js && node --check scripts/serve-browser-tests.js && node --check src/science/storage.js && node --check src/compat.js && node --check tests/v12-features.test.js && node --check scripts/differential-check.js",
     "check:cpython": "python scripts/check-cpython-api.py",
     "oracle": "python tests/python/cpython-oracle.py",
     "test:node": "node --test tests/node/*.test.js",
@@ -42,7 +45,8 @@
     "docs:api": "node scripts/generate-api-docs.js",
     "prepare": "node scripts/install-git-hooks.js",
     "bench:compare": "node benchmarks/compare.js",
-    "bench:python": "python benchmarks/compare.py"
+    "bench:python": "python benchmarks/compare.py",
+    "test:differential": "node scripts/differential-check.js"
   },
   "devDependencies": {
     "@playwright/test": "^1.55.0"

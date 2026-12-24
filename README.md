@@ -247,3 +247,17 @@ Markdown files automatically. To configure hooks manually, run
 ## Advanced numerical and tabular APIs
 
 See [Next-generation APIs](docs/NEXT-GENERATION-APIS.md) for masked arrays, advanced gather/scatter, linear algebra, arbitrary-length FFT helpers, multi-key groupby, DataFrame rolling windows, as-of joins, MultiIndex metadata, runtime memory pooling, lazy evaluation, optional WASM kernels, and comparable benchmark commands.
+
+## v12 advanced execution paths
+
+- **WASM SIMD:** `npm run build:wasm:simd` builds the optional Rust `simd128` GEMM kernel. Runtime falls back to JavaScript when the generated module is absent.
+- **WebGPU:** import `webgpuMatmul` from `pymath/webgpu`. It is asynchronous, uses an f32 WGSL kernel, and rejects when WebGPU/device access is unavailable; pass `{ device }` to reuse a device.
+- **Advanced indexing:** `NDArray.advancedIndex(indexArrays)` and `setAdvanced(indexArrays, values)` implement paired coordinate-vector gather/scatter with one-dimensional broadcasting. This is a useful advanced-indexing subset, not full NumPy indexing semantics.
+- **Categoricals and hierarchical indexes:** `DataFrame.categorical`, `DataFrame.setIndex`, and `MultiIndex` level/prefix/sort operations provide dictionary encoding and common hierarchical-index workflows.
+- **Out-of-core CSV:** `readCSVChunks(asyncIterableOrReadableStream, { chunkSize })` and `writeCSVChunks` stream bounded batches. The CSV chunk reader intentionally does not support quoted fields containing embedded newlines.
+- **Distributed work:** `distributedMap(operation, chunks, { workerPool, payloadForChunk })` dispatches serializable operations to the existing browser or Node worker pools. It does not serialize arbitrary JavaScript callbacks.
+- **Large GEMM:** contiguous 2-D Float64 matrix multiplication uses a cache-blocked fallback when no registered acceleration backend handles the operation.
+
+### Differential validation
+
+Run `npm run test:differential` with Python, NumPy, and pandas installed. The script compares a small shared fixture against the actual installed libraries. This is a focused oracle, not a claim of complete API parity. `npm test` runs the JavaScript unit suite; WebGPU execution and Rust/WASM compilation require their respective runtime/toolchain and hardware support.

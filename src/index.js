@@ -16,7 +16,7 @@ export { linear, linearTable, cubicHermite } from "./science/interpolation.js";
 export * as statistics from "./science/statistics.js";
 export { fft, ifft, rfft, irfft, fftfreq, fft2 } from "./science/fft.js";
 export { MaskedArray, maskedArray, take, put, linalg } from './science/advanced.js';
-export { memoryPool, registerWasmKernels, runKernel, parallelMap, LazyArray } from './science/performance.js';
+export { memoryPool, registerWasmKernels, runKernel, parallelMap, distributedMap, blockedGemm, LazyArray } from './science/performance.js';
 export { selectBackend } from "./runtime/adaptive.js";
 export { WorkerPool } from "./runtime/worker-pool.js";
 
@@ -56,3 +56,7 @@ export { apiParity, io, seriesToNDArray, dataframeToNDArray, ndarrayToDataFrame 
 export { sharedStorageToNDArray, dataFrameFromSharedColumns, summarizeSharedColumn, dataFrameToSharedColumns } from "./science/table_ops.js";
 export * as files from "./io/files.js";
 export { sort, argsort, unique, squeeze, expandDims, flatten, ravel, repeat, tile, flip, roll, nonzero, countNonzero, cumprod, median, isclose, allclose, arrayEqual, outer, inner, cross } from "./science/ndarray.js";
+
+export { webgpuMatmul, createWebGPUDevice } from './science/webgpu.js';
+export { readCSVChunks, writeCSVChunks } from './science/out_of_core.js';
+export { Categorical } from './science/dataframe.js';
