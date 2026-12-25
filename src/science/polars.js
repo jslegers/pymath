@@ -4,6 +4,7 @@
  */
 import { DataFrame, Series, concat, merge, mergeAsOf } from './dataframe.js';
 
+/** Lazy expression node; methods return new Expr for chaining. */
 export class Expr {
   constructor(fn, name=null) { this._fn=fn; this._name=name; }
   alias(name) { return new Expr(this._fn, name); }
@@ -110,6 +111,7 @@ export const lit=value=>new Expr(()=>value);
 export const when=condition=>({then:value=>({otherwise:other=>new Expr((r,i)=>asExpr(condition)._fn(r,i)?asExpr(value)._fn(r,i):asExpr(other)._fn(r,i))})});
 function records(df){return df.toRecords();}
 function evaluateExpr(expr, rows, name){return rows.map((r,i)=>expr._fn(r,i,rows));}
+/** Lazy frame: build a plan, then collect(). */
 export class LazyFrame {
   constructor(source, ops=[]){this._source=source;this._ops=ops;}
   _add(op){return new LazyFrame(this._source,[...this._ops,op]);}

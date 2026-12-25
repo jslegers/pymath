@@ -155,21 +155,22 @@ Details: [Acceleration: WebGPU & WASM](docs/ACCEL-WEBGPU-WASM.md) · [XLA / CUDA
 
 ## Documentation
 
-**Start here:** [docs/README.md](docs/README.md) — full index.
+**Start here:** [docs/README.md](docs/README.md)
 
 | Topic | Doc |
 |-------|-----|
-| Docs home & map | [docs/README.md](docs/README.md) |
-| NumPy API surface | [docs/NUMPY-API.md](docs/NUMPY-API.md) |
-| pandas API | [docs/PANDAS-API.md](docs/PANDAS-API.md) |
-| Polars API | [docs/POLARS-API.md](docs/POLARS-API.md) |
-| SciPy API | [docs/SCIPY-API.md](docs/SCIPY-API.md) |
-| Scalar math | [docs/MATH-API.md](docs/MATH-API.md) |
-| Upstream parity / limits | [docs/UPSTREAM-COMPATIBILITY.md](docs/UPSTREAM-COMPATIBILITY.md) |
+| Docs home | [docs/README.md](docs/README.md) |
+| **API reference** | [docs/api/README.md](docs/api/README.md) |
+| NumPy API | [docs/api/numpy.md](docs/api/numpy.md) |
+| pandas API | [docs/api/pandas.md](docs/api/pandas.md) |
+| Polars API | [docs/api/polars.md](docs/api/polars.md) |
+| SciPy API | [docs/api/scipy.md](docs/api/scipy.md) |
+| Acceleration | [docs/api/accel.md](docs/api/accel.md) |
+| Upstream parity | [docs/UPSTREAM-COMPATIBILITY.md](docs/UPSTREAM-COMPATIBILITY.md) |
 | Production runtime | [docs/PRODUCTION-RUNTIME.md](docs/PRODUCTION-RUNTIME.md) |
 | Testing & CI | [docs/TESTING-CI.md](docs/TESTING-CI.md) |
 
-Historical per-version notes live under [`docs/expansions/`](docs/expansions/) and [`changelogs/`](changelogs/).
+Historical notes: [`docs/expansions/`](docs/expansions/), [`changelogs/`](changelogs/).
 
 ---
 
