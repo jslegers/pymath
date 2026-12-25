@@ -359,7 +359,18 @@ export const stats = Object.freeze({
    * 1-D Wasserstein distance (earth mover's) between two empirical samples.
    */
   /** Energy distance between two 1-D samples (Székely). */
-  energy_distance(u, v) {
+  /** Standard error of the mean. */
+  sem(a, { ddof = 1 } = {}) {
+    const x = finite(a);
+    if (x.length <= ddof) return NaN;
+    return std(x, ddof) / Math.sqrt(x.length);
+  },
+  variation(a, { ddof = 1 } = {}) {
+    const x = finite(a);
+    const m = mean(x);
+    return m ? std(x, ddof) / m : NaN;
+  },
+    energy_distance(u, v) {
     const a = toNumArr(u), b = toNumArr(v);
     const n = a.length, m = b.length;
     if (!n || !m) throw new RangeError('energy_distance needs nonempty samples');
@@ -921,6 +932,26 @@ export const interpolate = Object.freeze({
 
 // ---- signal ----
 export const signal = Object.freeze({
+  windows: Object.freeze({
+    hann(M) {
+      const n = M | 0;
+      return Array.from({ length: n }, (_, i) => (n <= 1 ? 1 : 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (n - 1))));
+    },
+    hamming(M) {
+      const n = M | 0;
+      return Array.from({ length: n }, (_, i) => (n <= 1 ? 1 : 0.54 - 0.46 * Math.cos((2 * Math.PI * i) / (n - 1))));
+    },
+    blackman(M) {
+      const n = M | 0;
+      return Array.from({ length: n }, (_, i) => {
+        if (n <= 1) return 1;
+        const a = (2 * Math.PI * i) / (n - 1);
+        return 0.42 - 0.5 * Math.cos(a) + 0.08 * Math.cos(2 * a);
+      });
+    },
+    boxcar(M) { return Array.from({ length: M | 0 }, () => 1); },
+  }),
+  
   convolve(a, v, { mode = 'full' } = {}) {
     const x = toNumArr(a), h = toNumArr(v);
     const n = x.length, m = h.length;

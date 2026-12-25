@@ -83,6 +83,10 @@ export class Expr {
   mode(){return aggregate(this,'mode');}
   isUnique(){return new Expr((r,i,rows)=>{if(!Array.isArray(rows))return true;const v=this._fn(r,i);let c=0;for(let j=0;j<rows.length;j++)if(this._fn(rows[j],j)===v)c++;return c===1;},this._name);}
   isDuplicated(){return new Expr((r,i,rows)=>{if(!Array.isArray(rows))return false;const v=this._fn(r,i);let c=0;for(let j=0;j<rows.length;j++)if(this._fn(rows[j],j)===v)c++;return c>1;},this._name);}
+  nUnique(){return new Expr((rows)=>{if(!Array.isArray(rows))return 1;const s=new Set(rows.map((r,i)=>this._fn(r,i)));return s.size;},this._name);}
+  strSlice(start,length=undefined){return new Expr((r,i)=>{const s=String(this._fn(r,i)??'');return length==null?s.slice(start):s.slice(start,start+length);},this._name);}
+  strReplaceAll(pattern,replacement){return new Expr((r,i)=>String(this._fn(r,i)??'').split(pattern).join(replacement),this._name);}
+
 
 }
 

@@ -6,7 +6,7 @@
 - SciPy: `stats.bootstrap`, `stats.ewma`, `signal.smooth`, `signal.gaussian_filter1d`
 - Polars: `rollingMean`, `lag` expressions
 - Examples and `tests/v24-expansion.test.js`
-- Docs: `docs/V24-EXPANSION.md`
+- Docs: `docs/expansions/V24-EXPANSION.md`
 
 ## Performance
 - FFT butterfly uses scalar twiddle recurrence (fewer Complex allocations in the inner loop)

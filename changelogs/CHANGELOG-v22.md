@@ -14,4 +14,4 @@
 ## Compatibility
 - Existing APIs remain available; additions are dependency-free.
 - New functions are focused JavaScript implementations, not full Python-library replacements.
-- See `docs/V22-EXPANSION.md` for scope and limitations.
+- See `docs/expansions/V22-EXPANSION.md` for scope and limitations.

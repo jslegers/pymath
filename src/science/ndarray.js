@@ -1033,6 +1033,54 @@ export function vectorize(pyfunc) {
   };
 }
 
+
+/**
+ * Pearson correlation coefficient matrix (rowvar=true: rows are variables).
+ */
+export function corrcoef(x, y = null, { rowvar = true } = {}) {
+  if (y != null) {
+    const a = Array.from(asarray(x).toArray().flat(Infinity), Number);
+    const b = Array.from(asarray(y).toArray().flat(Infinity), Number);
+    const n = Math.min(a.length, b.length);
+    const mx = a.slice(0, n).reduce((s, v) => s + v, 0) / n;
+    const my = b.slice(0, n).reduce((s, v) => s + v, 0) / n;
+    let num = 0, dx = 0, dy = 0;
+    for (let i = 0; i < n; i++) {
+      const ux = a[i] - mx, uy = b[i] - my;
+      num += ux * uy; dx += ux * ux; dy += uy * uy;
+    }
+    const r = dx && dy ? num / Math.sqrt(dx * dy) : NaN;
+    return asarray([[1, r], [r, 1]]);
+  }
+  const C = cov(x, { rowvar, ddof: 1 });
+  const p = C.shape[0];
+  const out = Array.from({ length: p }, () => Array(p).fill(0));
+  for (let i = 0; i < p; i++) {
+    for (let j = 0; j < p; j++) {
+      const den = Math.sqrt(C.get(i, i) * C.get(j, j));
+      out[i][j] = den ? C.get(i, j) / den : NaN;
+    }
+  }
+  return asarray(out);
+}
+
+/** Weighted average. */
+export function average(a, { weights = null, axis = null } = {}) {
+  const x = asarray(a);
+  if (weights == null) return mean(x);
+  const w = asarray(weights);
+  if (x.size !== w.size) throw new RangeError('average: weights length mismatch');
+  let sw = 0, s = 0;
+  for (let i = 0; i < x.size; i++) {
+    const wi = Number(w._valueAtFlat(i));
+    const xi = Number(x._valueAtFlat(i));
+    if (!Number.isFinite(xi) || !Number.isFinite(wi)) continue;
+    s += xi * wi;
+    sw += wi;
+  }
+  return sw ? s / sw : NaN;
+}
+
 export const numpy = Object.freeze({
   NDArray, array, asarray, zeros, ones, full, arange, linspace, logspace, geomspace, eye,
   add, subtract, multiply, divide, power, maximum, minimum, exp, log, sqrt, sin, cos, tan,
@@ -1043,7 +1091,7 @@ export const numpy = Object.freeze({
   expandDims, flatten, ravel, repeat, tile, flip, roll, nonzero, countNonzero, cumprod, median,
   isclose, allclose, arrayEqual, outer, inner, cross, nansum, nanmean, nanmin, nanmax, nanstd,
   nanquantile, nanmedian, meshgrid, histogram, bincount, gradient, atleast_1d, atleast_2d,
-  broadcast_to, trapz, trapezoid, searchsorted, digitize, argwhere, full_like, zeros_like, ones_like, polyfit, polyval, cov, nan_to_num, isin, in1d, union1d, intersect1d, setdiff1d, setxor1d, nanargmax, nanargmin, vectorize
+  broadcast_to, trapz, trapezoid, searchsorted, digitize, argwhere, full_like, zeros_like, ones_like, polyfit, polyval, cov, nan_to_num, isin, in1d, union1d, intersect1d, setdiff1d, setxor1d, nanargmax, nanargmin, vectorize, corrcoef, average
 });
 export default numpy;
 

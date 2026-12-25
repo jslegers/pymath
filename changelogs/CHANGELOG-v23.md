@@ -14,7 +14,7 @@
 - Polars expression methods: `exp`, `pow`, `clip`, `startsWith`, `endsWith`, `replace`, `length`, `isNan`
 - Runnable examples: `examples/scipy-v23.mjs`, `examples/polars-v23.mjs`
 - Regression tests: `tests/v23-expansion.test.js`
-- API guide: `docs/V23-EXPANSION.md`
+- API guide: `docs/expansions/V23-EXPANSION.md`
 
 ## Performance
 - SciPy helpers prefer single-pass loops and typed intermediate buffers where practical
@@ -23,4 +23,4 @@
 ## Compatibility
 - Existing APIs remain available; additions are dependency-free
 - New functions are focused JavaScript implementations, not full Python-library replacements
-- See `docs/V23-EXPANSION.md` for scope and limitations
+- See `docs/expansions/V23-EXPANSION.md` for scope and limitations

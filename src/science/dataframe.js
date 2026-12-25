@@ -54,6 +54,7 @@ export class Series {
   const take=ix.slice(0,k);
   return new Series(take.map(i=>this.values[i]),{index:take.map(i=>this.index[i]),name:this.name});
  }
+ clip({lower=-Infinity,upper=Infinity}={}){return new Series(this.values.map((v,i)=>{if(this._isMissingAt(i))return null;const x=Number(v);return Math.min(upper,Math.max(lower,x));}),{name:this.name,index:this.index});}
  ewm({alpha=null,span=null,adjust=true}={}){
   let a=alpha;
   if(a==null&&span!=null) a=2/(span+1);
