@@ -56,9 +56,12 @@ describe('scipy.integrate / optimize / interpolate', () => {
   });
 
   it('quad approximates integral', () => {
-    const { value } = integrate.quad((t) => t * t, 0, 1);
+    const value = integrate.quad((t) => t * t, 0, 1);
     assert.ok(Math.abs(value - 1 / 3) < 1e-6);
+    const full = integrate.quad((t) => t * t, 0, 1, { full_output: true });
+    assert.ok(Math.abs(full.value - 1 / 3) < 1e-6);
   });
+
 
   it('minimize_scalar finds minimum', () => {
     const r = optimize.minimize_scalar((x) => (x - 3) ** 2, { bounds: [0, 6] });

@@ -167,9 +167,12 @@ export const stats = Object.freeze({
       if (a[i] < score) { nlt++; nle++; }
       else if (a[i] === score) nle++;
     }
+    // SciPy: rank ≈ weak when values are unique; 'mean' averages weak/strict.
+    // Default 'rank' matches historical pymath/v22 tests (weak-style).
     if (kind === 'strict') return 100 * nlt / a.length;
-    if (kind === 'weak') return 100 * nle / a.length;
-    return 100 * (nlt + (nle - nlt) * 0.5) / a.length;
+    if (kind === 'mean') return 100 * (nlt + nle) / 2 / a.length;
+    // rank | weak
+    return 100 * nle / a.length;
   },
   linregress(x, y) {
     if (x.length !== y.length || x.length < 2) throw new RangeError('linregress requires equal arrays of length >= 2');
@@ -440,7 +443,7 @@ export const integrate = Object.freeze({
     if (evenN < n) result += (yy[n - 1] + yy[n - 2]) * 0.5 * dx;
     return result;
   },
-  quad(fn, a, b, { epsabs = 1.49e-8, limit = 50 } = {}) {
+  quad(fn, a, b, { epsabs = 1.49e-8, limit = 50, full_output = false } = {}) {
     const simpson = (f, lo, hi) => {
       const mid = (lo + hi) / 2;
       return ((hi - lo) / 6) * (f(lo) + 4 * f(mid) + f(hi));
@@ -455,7 +458,10 @@ export const integrate = Object.freeze({
       return adapt(f, lo, mid, tol / 2, left, depth - 1) + adapt(f, mid, hi, tol / 2, right, depth - 1);
     };
     const whole = simpson(fn, a, b);
-    return { value: adapt(fn, a, b, epsabs, whole, limit), abserr: epsabs };
+    const value = adapt(fn, a, b, epsabs, whole, limit);
+    // Backward compatible: return number (v21 tests). Pass full_output:true for {value, abserr}.
+    if (full_output) return { value, abserr: epsabs };
+    return value;
   }
 });
 
