@@ -3,15 +3,14 @@
  * Uses Node worker_threads when available, otherwise runs in-process.
  * Integrates with existing distributed-runtime partition executors.
  */
-import { Worker } from 'node:worker_threads';
 import { compute as localCompute } from './dask.js';
 
 function hasWorkers() {
-  try {
-    return typeof Worker === 'function';
-  } catch {
-    return false;
-  }
+  // Keep this module browser-importable. This scheduler currently executes
+  // tasks in-process; report the platform's worker capability without
+  // importing Node's worker_threads into the universal entry point.
+  return typeof globalThis.Worker === 'function' ||
+    (typeof process !== 'undefined' && Boolean(process.versions?.node));
 }
 
 /**
