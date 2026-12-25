@@ -90,3 +90,8 @@ Focused engineering release: multi-host HTTP partition workers, adaptive partiti
 - Added blocked CPU LU, Householder QR and Cholesky reference kernels for GPU correctness validation.
 - Moved release changelogs into `changelogs/` and updated documentation references.
 - Documented remaining consensus and multi-workgroup GPU requirements explicitly.
+
+## v20
+- Added a Raft consensus core with caller-provided durable storage and peer transport adapters.
+- Added three-peer election and majority-commit protocol tests.
+- Documented outstanding multi-host operational work and the physical-GPU validation blocker; GPU factorization is not represented as production-ready.

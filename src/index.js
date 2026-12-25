@@ -71,3 +71,5 @@ export { captureMemorySnapshot, compareMemorySnapshots, profileMemory, writeHeap
 
 export { blockedLU, blockedQR, blockedCholesky } from './science/blocked-factorization.js';
 export { createQuorumClusterRegistry } from './science/distributed-runtime.js';
+
+export { createRaftNode } from './science/raft-cluster.js';
