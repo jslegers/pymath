@@ -87,3 +87,14 @@ This is the public API exported by `pymath/pandas`. It is a pandas-inspired Java
 - Missing values include `null`, `undefined`, and numeric `NaN`.
 - Grouping, joins, rolling calculations, resampling, CSV, JSON, and Arrow operations are available where exposed by the implementation.
 - Date/time, aggregation, and join options are intentionally limited to the rules implemented in this package.
+
+
+## Inspection (v34+)
+
+| Method | Notes |
+|--------|-------|
+| `DataFrame.info()` | Human-readable row/column/dtype summary string |
+| `DataFrame.memory_usage()` | Per-column byte estimate + `__total__` |
+| `DataFrame.pipe(fn, ...args)` | Method chaining helper |
+| `Series.clip({ lower, upper })` | Clip values |
+| `crosstab(index, columns)` | Simple contingency table |

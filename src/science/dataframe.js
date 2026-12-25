@@ -102,6 +102,9 @@ export class DataFrame{
  nsmallest(n,columns){const cols=Array.isArray(columns)?columns:[columns];const k=Math.max(0,n|0);const ix=Array.from({length:this.length},(_,i)=>i).sort((a,b)=>{for(const c of cols){const x=this._columns.get(c)[a],y=this._columns.get(c)[b];const nx=Number(x),ny=Number(y);if(nx!==ny)return nx-ny;}return a-b;}).slice(0,k);return this._takeIds(ix);}
  pct_change(periods=1){const data={};for(const c of this.columns)data[c]=new Series(this._columns.get(c),{name:c,index:this.index}).pct_change(periods).toArray();return new DataFrame(data,{index:this.index});}
  pipe(fn,...args){return fn(this,...args);}
+ memory_usage({deep=false}={}){const out={};let total=0;for(const c of this.columns){const col=this._columns.get(c);let bytes=0;for(const v of col){if(typeof v==='number')bytes+=8;else if(typeof v==='boolean')bytes+=4;else if(v==null)bytes+=0;else bytes+=String(v).length*2;}out[c]=bytes;total+=bytes;}out['Index']=this.index?this.index.length*8:0;out['__total__']=total+out['Index'];return out;}
+ info(){const lines=[];lines.push(`DataFrame: ${this.length} rows x ${this.columns.length} columns`);for(const c of this.columns){const col=this._columns.get(c);let nonNull=0,dtype='mixed';let allNum=true,allStr=true;for(const v of col){if(v!=null&&v!==undefined){nonNull++;if(typeof v!=='number')allNum=false;if(typeof v!=='string')allStr=false;}}if(allNum)dtype='float64';else if(allStr)dtype='string';lines.push(`  ${c}: ${nonNull} non-null  ${dtype}`);}lines.push(`memory: ~${(this.memory_usage().__total__/1024).toFixed(1)} KiB`);return lines.join('\n');}
+
 
 
 

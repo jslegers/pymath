@@ -124,3 +124,16 @@ This is the public API exported by `pymath/numpy` and the package's `np` namespa
 - Basic indexing, reshape, and transpose can return shared-buffer views.
 - Broadcasting and supported dtypes are defined by the implementation; unsupported dtype names and incompatible shapes throw.
 - `diff` currently supports one-dimensional input. Some convenience operations intentionally have narrower behavior than NumPy.
+
+
+## Reductions & sorting (v34+)
+
+| Function | Notes |
+|----------|-------|
+| `ptp(a)` | Peak-to-peak range (max − min), ignoring non-finite |
+| `count_nonzero(a)` | Count of non-zero, non-null entries |
+| `lexsort(keys)` | Lexicographic argsort; **last** key is primary (NumPy convention) |
+| `corrcoef(x, y?)` | Pearson correlation matrix |
+| `average(a, { weights })` | Weighted mean |
+| `nanargmax` / `nanargmin` | Argmax/min ignoring NaN |
+| `vectorize(fn)` | Elementwise scalar→array wrapper |

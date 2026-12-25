@@ -107,3 +107,24 @@ predicate pushdown in this release.
 This release adds focused Polars/SciPy-inspired functionality. It does not claim
 full API parity, streaming execution, distributed query planning, sparse matrix
 support, or SciPy's complete statistical distributions and solvers.
+
+
+## SciPy stats (recent)
+
+| Function | Notes |
+|----------|-------|
+| `stats.iqr(x)` | Interquartile range |
+| `stats.sem` / `stats.variation` | Standard error / coefficient of variation |
+| `stats.energy_distance` / `stats.wasserstein_distance` | Distribution distances |
+| `stats.gaussian_kde` | 1-D Scott-bandwidth KDE |
+| `stats.circmean` | Circular mean |
+| `signal.windows.*` | `hann`, `hamming`, `blackman`, `boxcar` |
+
+## Polars Expr (recent)
+
+| Method | Notes |
+|--------|-------|
+| `round(decimals)` | Null-safe rounding |
+| `abs`, `isNull`, `isNotNull` | Null-safe |
+| `strSlice`, `strReplaceAll` | String helpers |
+| `quantile`, `mode`, `isDuplicated`, `isUnique`, `nUnique` | Aggregations / flags |

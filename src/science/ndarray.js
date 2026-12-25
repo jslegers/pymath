@@ -1081,6 +1081,50 @@ export function average(a, { weights = null, axis = null } = {}) {
   return sw ? s / sw : NaN;
 }
 
+
+/** Peak-to-peak (max - min). */
+export function ptp(a) {
+  const x = asarray(a);
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < x.size; i++) {
+    const v = Number(x._valueAtFlat(i));
+    if (!Number.isFinite(v)) continue;
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
+  return hi - lo;
+}
+
+export function count_nonzero(a) {
+  const x = asarray(a);
+  let c = 0;
+  for (let i = 0; i < x.size; i++) {
+    const v = x._valueAtFlat(i);
+    if (v !== 0 && v !== null && v !== undefined && !Number.isNaN(Number(v))) c++;
+  }
+  return c;
+}
+
+/**
+ * Lexicographic argsort of multiple keys (last key is primary, like NumPy).
+ * Keys are 1-D sequences of equal length.
+ */
+export function lexsort(keys) {
+  const ks = keys.map((k) => Array.from(asarray(k).toArray().flat(Infinity)));
+  if (!ks.length) return asarray([]);
+  const n = ks[0].length;
+  const idx = Array.from({ length: n }, (_, i) => i);
+  idx.sort((i, j) => {
+    for (let k = ks.length - 1; k >= 0; k--) {
+      const a = ks[k][i], b = ks[k][j];
+      if (a < b) return -1;
+      if (a > b) return 1;
+    }
+    return i - j;
+  });
+  return asarray(idx);
+}
+
 export const numpy = Object.freeze({
   NDArray, array, asarray, zeros, ones, full, arange, linspace, logspace, geomspace, eye,
   add, subtract, multiply, divide, power, maximum, minimum, exp, log, sqrt, sin, cos, tan,
@@ -1091,7 +1135,7 @@ export const numpy = Object.freeze({
   expandDims, flatten, ravel, repeat, tile, flip, roll, nonzero, countNonzero, cumprod, median,
   isclose, allclose, arrayEqual, outer, inner, cross, nansum, nanmean, nanmin, nanmax, nanstd,
   nanquantile, nanmedian, meshgrid, histogram, bincount, gradient, atleast_1d, atleast_2d,
-  broadcast_to, trapz, trapezoid, searchsorted, digitize, argwhere, full_like, zeros_like, ones_like, polyfit, polyval, cov, nan_to_num, isin, in1d, union1d, intersect1d, setdiff1d, setxor1d, nanargmax, nanargmin, vectorize, corrcoef, average
+  broadcast_to, trapz, trapezoid, searchsorted, digitize, argwhere, full_like, zeros_like, ones_like, polyfit, polyval, cov, nan_to_num, isin, in1d, union1d, intersect1d, setdiff1d, setxor1d, nanargmax, nanargmin, vectorize, corrcoef, average, ptp, count_nonzero, lexsort
 });
 export default numpy;
 

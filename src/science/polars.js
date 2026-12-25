@@ -18,11 +18,11 @@ export class Expr {
   not(){return new Expr((r,i)=>!this._fn(r,i),this._name);}
   isNull(){return new Expr((r,i)=>r[this._name]==null,this._name);}
   isNotNull(){return new Expr((r,i)=>r[this._name]!=null,this._name);}
-  abs(){return new Expr((r,i)=>Math.abs(this._fn(r,i)),this._name);}
+  abs(){return new Expr((r,i)=>{const raw=this._fn(r,i);if(raw==null||raw===undefined)return null;const v=Number(raw);return Number.isFinite(v)?Math.abs(v):null;},this._name);}
   isIn(values){const set=new Set(values);return new Expr((r,i)=>set.has(this._fn(r,i)),this._name);}
   between(low,high){return this.ge(low).and(this.le(high));}
   fillNull(value){return new Expr((r,i)=>{const v=this._fn(r,i);return v==null?asExpr(value)._fn(r,i):v;},this._name);}
-  round(decimals=0){const f=10**decimals;return new Expr((r,i)=>Math.round(this._fn(r,i)*f)/f,this._name);}
+  round(decimals=0){const f=10**decimals;return new Expr((r,i)=>{const raw=this._fn(r,i);if(raw==null||raw===undefined)return null;const v=Number(raw);return Number.isFinite(v)?Math.round(v*f)/f:null;},this._name);}
   floor(){return new Expr((r,i)=>Math.floor(this._fn(r,i)),this._name);}
   ceil(){return new Expr((r,i)=>Math.ceil(this._fn(r,i)),this._name);}
   lower(){return new Expr((r,i)=>String(this._fn(r,i)??'').toLowerCase(),this._name);}

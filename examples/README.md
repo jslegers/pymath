@@ -1,7 +1,5 @@
 # Examples
 
-Run any example with Node 20+:
-
 ```sh
 node examples/<file>.mjs
 ```
@@ -22,3 +20,4 @@ node examples/<file>.mjs
 | `storage-and-dataframe.mjs` | storage and dataframe |
 | `v31-kitchen-sink.mjs` | v31 kitchen sink |
 | `v32-stats-windows.mjs` | v32 stats windows |
+| `v34-inspect-and-sort.mjs` | v34 inspect and sort |
