@@ -121,10 +121,15 @@ export { DeviceArray, device_put, device_get, devices, grad, vmap, jax, cupy, as
 export { DataArray, xarray } from "./science/xarray.js";
 export { ZarrArray, MemoryStore, zarr, create as zarrCreate, open_array as zarrOpen } from "./science/zarr.js";
 export { dask, delayed, from_array as daskFromArray } from "./science/dask.js";
-export { sympy, Rational, Expr, symbols, simplify, verifyFloat } from "./science/sympy.js";
+export { sympy, Rational, Expr as SymbolicExpr, symbols, simplify, verifyFloat } from "./science/sympy.js";
 
-export { jit, trace, registerXLABackend, clearXLABackends, xla } from "./science/jit.js";
+export { jit, trace as jitTrace, registerXLABackend, clearXLABackends, xla } from "./science/jit.js";
 export { cuda, registerCudaBackend, clearCudaBackend, isCudaAvailable, getCudaInfo, cudaMatmul } from "./science/cuda.js";
 export { codecs, registerCodec, encodePipeline, decodePipeline, ZlibCodec, DeltaFilter } from "./science/zarr_codecs.js";
 export { DistributedScheduler, distributed as daskDistributed } from "./science/dask_distributed.js";
-export { diff, integrate, solve, Poly } from "./science/sympy.js";
+export {
+  diff as symbolicDiff,
+  integrate as symbolicIntegrate,
+  solve as symbolicSolve,
+  Poly as SymbolicPoly,
+} from "./science/sympy.js";
