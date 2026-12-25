@@ -996,6 +996,43 @@ export function setxor1d(ar1, ar2) {
   return asarray(out.sort((x, y) => (x > y) - (x < y)));
 }
 
+
+export function nanargmax(x) {
+  const a = asarray(x);
+  let best = -1, bestV = -Infinity;
+  for (let i = 0; i < a.size; i++) {
+    const v = Number(a._valueAtFlat(i));
+    if (Number.isFinite(v) && v > bestV) { bestV = v; best = i; }
+  }
+  return best;
+}
+export function nanargmin(x) {
+  const a = asarray(x);
+  let best = -1, bestV = Infinity;
+  for (let i = 0; i < a.size; i++) {
+    const v = Number(a._valueAtFlat(i));
+    if (Number.isFinite(v) && v < bestV) { bestV = v; best = i; }
+  }
+  return best;
+}
+/** Minimal vectorize: wraps a scalar function for elementwise array mapping. */
+export function vectorize(pyfunc) {
+  return function vectorized(...args) {
+    if (args.length === 1) {
+      const a = asarray(args[0]);
+      const out = new Float64Array(a.size);
+      for (let i = 0; i < a.size; i++) out[i] = pyfunc(a._valueAtFlat(i));
+      return asarray(Array.from(out)).reshape(a.shape);
+    }
+    // broadcast-like zip on equal-length 1d
+    const arrs = args.map((x) => asarray(x));
+    const n = arrs[0].size;
+    const out = new Float64Array(n);
+    for (let i = 0; i < n; i++) out[i] = pyfunc(...arrs.map((a) => a._valueAtFlat(i)));
+    return asarray(Array.from(out));
+  };
+}
+
 export const numpy = Object.freeze({
   NDArray, array, asarray, zeros, ones, full, arange, linspace, logspace, geomspace, eye,
   add, subtract, multiply, divide, power, maximum, minimum, exp, log, sqrt, sin, cos, tan,
@@ -1006,7 +1043,7 @@ export const numpy = Object.freeze({
   expandDims, flatten, ravel, repeat, tile, flip, roll, nonzero, countNonzero, cumprod, median,
   isclose, allclose, arrayEqual, outer, inner, cross, nansum, nanmean, nanmin, nanmax, nanstd,
   nanquantile, nanmedian, meshgrid, histogram, bincount, gradient, atleast_1d, atleast_2d,
-  broadcast_to, trapz, trapezoid, searchsorted, digitize, argwhere, full_like, zeros_like, ones_like, polyfit, polyval, cov, nan_to_num, isin, in1d, union1d, intersect1d, setdiff1d, setxor1d
+  broadcast_to, trapz, trapezoid, searchsorted, digitize, argwhere, full_like, zeros_like, ones_like, polyfit, polyval, cov, nan_to_num, isin, in1d, union1d, intersect1d, setdiff1d, setxor1d, nanargmax, nanargmin, vectorize
 });
 export default numpy;
 

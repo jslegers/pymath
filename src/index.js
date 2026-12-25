@@ -58,7 +58,7 @@ export { SharedStorage, createSharedColumnView, normalizeDtype, promoteDtypes, D
 export { apiParity, io, seriesToNDArray, dataframeToNDArray, ndarrayToDataFrame } from "./compat.js";
 export { sharedStorageToNDArray, dataFrameFromSharedColumns, summarizeSharedColumn, dataFrameToSharedColumns } from "./science/table_ops.js";
 export * as files from "./io/files.js";
-export { sort, argsort, unique, convolve, moving_average, squeeze, expandDims, flatten, ravel, repeat, tile, flip, roll, nonzero, countNonzero, cumprod, median, isclose, allclose, arrayEqual, outer, inner, cross, nanquantile, nanmedian, meshgrid, histogram, bincount, gradient, logspace, geomspace, trapz, nanpercentile, atleast_1d, atleast_2d, broadcast_to, searchsorted, digitize, argwhere, full_like, zeros_like, ones_like, polyfit, polyval, cov, nan_to_num, isin, in1d, union1d, intersect1d, setdiff1d, setxor1d } from "./science/ndarray.js";
+export { sort, argsort, unique, convolve, moving_average, squeeze, expandDims, flatten, ravel, repeat, tile, flip, roll, nonzero, countNonzero, cumprod, median, isclose, allclose, arrayEqual, outer, inner, cross, nanquantile, nanmedian, meshgrid, histogram, bincount, gradient, logspace, geomspace, trapz, nanpercentile, atleast_1d, atleast_2d, broadcast_to, searchsorted, digitize, argwhere, full_like, zeros_like, ones_like, polyfit, polyval, cov, nan_to_num, isin, in1d, union1d, intersect1d, setdiff1d, setxor1d, nanargmax, nanargmin, vectorize } from "./science/ndarray.js";
 
 
 export { webgpuMatmul, webgpuGemm, webgpuFFT, webgpuFFTOptimized, createGPUResidentBuffer, createWebGPUDevice } from './science/webgpu.js';
@@ -90,3 +90,5 @@ export {
   scipy
 } from './science/scipy.js';
 
+
+export { crosstab } from "./science/dataframe.js";

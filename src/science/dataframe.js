@@ -100,6 +100,8 @@ export class DataFrame{
  nlargest(n,columns){const cols=Array.isArray(columns)?columns:[columns];const k=Math.max(0,n|0);const ix=Array.from({length:this.length},(_,i)=>i).sort((a,b)=>{for(const c of cols){const x=this._columns.get(c)[a],y=this._columns.get(c)[b];const nx=Number(x),ny=Number(y);if(nx!==ny)return ny-nx;}return a-b;}).slice(0,k);return this._takeIds(ix);}
  nsmallest(n,columns){const cols=Array.isArray(columns)?columns:[columns];const k=Math.max(0,n|0);const ix=Array.from({length:this.length},(_,i)=>i).sort((a,b)=>{for(const c of cols){const x=this._columns.get(c)[a],y=this._columns.get(c)[b];const nx=Number(x),ny=Number(y);if(nx!==ny)return nx-ny;}return a-b;}).slice(0,k);return this._takeIds(ix);}
  pct_change(periods=1){const data={};for(const c of this.columns)data[c]=new Series(this._columns.get(c),{name:c,index:this.index}).pct_change(periods).toArray();return new DataFrame(data,{index:this.index});}
+ pipe(fn,...args){return fn(this,...args);}
+
 
 
  _take(a,b){return new DataFrame(Object.fromEntries(this.columns.map(c=>[c,this._columns.get(c).slice(a,b)])),{index:this.index.slice(a,b)});}
@@ -177,4 +179,23 @@ export function mergeAsOf(left,right,{on,leftOn=on,rightOn=on,by=null,direction=
  * Public pandas exports: pandas.
  * @public
  */
+
+/** Simple crosstab of two sequences (pandas-like). */
+export function crosstab(index, columns, { normalize = false } = {}) {
+  const rows = Array.from(index);
+  const cols = Array.from(columns);
+  if (rows.length !== cols.length) throw new RangeError('crosstab length mismatch');
+  const rowLevels = [...new Set(rows)];
+  const colLevels = [...new Set(cols)];
+  const matrix = Object.fromEntries(rowLevels.map((r) => [r, Object.fromEntries(colLevels.map((c) => [c, 0]))]));
+  for (let i = 0; i < rows.length; i++) matrix[rows[i]][cols[i]]++;
+  if (normalize) {
+    const total = rows.length || 1;
+    for (const r of rowLevels) for (const c of colLevels) matrix[r][c] /= total;
+  }
+  const data = { index: rowLevels };
+  for (const c of colLevels) data[c] = rowLevels.map((r) => matrix[r][c]);
+  return new DataFrame(data);
+}
+
 export const pandas=Object.freeze({DataFrame,Series,MultiIndex,Categorical,readCSV,concat,merge,mergeAsOf});export default pandas;

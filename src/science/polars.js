@@ -79,10 +79,15 @@ export class Expr {
   sum(){return aggregate(this,'sum');} mean(){return aggregate(this,'mean');}
   min(){return aggregate(this,'min');} max(){return aggregate(this,'max');} count(){return aggregate(this,'count');}
   std(){return aggregate(this,'std');} var(){return aggregate(this,'var');} median(){return aggregate(this,'median');}
+  quantile(q=0.5){const e=aggregate(this,'quantile'); e._q=q; return e;}
+  mode(){return aggregate(this,'mode');}
+  isUnique(){return new Expr((r,i,rows)=>{if(!Array.isArray(rows))return true;const v=this._fn(r,i);let c=0;for(let j=0;j<rows.length;j++)if(this._fn(rows[j],j)===v)c++;return c===1;},this._name);}
+  isDuplicated(){return new Expr((r,i,rows)=>{if(!Array.isArray(rows))return false;const v=this._fn(r,i);let c=0;for(let j=0;j<rows.length;j++)if(this._fn(rows[j],j)===v)c++;return c>1;},this._name);}
+
 }
 
 function asExpr(x){return x instanceof Expr?x:lit(x);}
-function aggregate(expr,op){return new Expr((rows)=>{const a=rows.map((r,i)=>expr._fn(r,i)).filter(v=>v!=null&&Number.isFinite(Number(v))).map(Number);if(op==='count')return a.length;if(!a.length)return NaN;if(op==='sum')return a.reduce((x,y)=>x+y,0);if(op==='mean')return a.reduce((x,y)=>x+y,0)/a.length;if(op==='min')return Math.min(...a);if(op==='max')return Math.max(...a);if(op==='std'||op==='var'){const m=a.reduce((x,y)=>x+y,0)/a.length;const v=a.reduce((s,x)=>s+(x-m)**2,0)/(a.length>1?a.length-1:1);return op==='var'?v:Math.sqrt(v);}if(op==='median'){const s=[...a].sort((x,y)=>x-y);const m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2;}return NaN;},expr._name);}
+function aggregate(expr,op){return new Expr((rows)=>{const a=rows.map((r,i)=>expr._fn(r,i)).filter(v=>v!=null&&Number.isFinite(Number(v))).map(Number);if(op==='count')return a.length;if(!a.length)return NaN;if(op==='sum')return a.reduce((x,y)=>x+y,0);if(op==='mean')return a.reduce((x,y)=>x+y,0)/a.length;if(op==='min')return Math.min(...a);if(op==='max')return Math.max(...a);if(op==='std'||op==='var'){const m=a.reduce((x,y)=>x+y,0)/a.length;const v=a.reduce((s,x)=>s+(x-m)**2,0)/(a.length>1?a.length-1:1);return op==='var'?v:Math.sqrt(v);}if(op==='median'){const s=[...a].sort((x,y)=>x-y);const m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2;}if(op==='quantile'){const s=[...a].sort((x,y)=>x-y);const q=expr._q??0.5;const pos=(s.length-1)*q;const lo=Math.floor(pos),hi=Math.ceil(pos);return lo===hi?s[lo]:s[lo]*(hi-pos)+s[hi]*(pos-lo);}if(op==='mode'){const freq=new Map();let best=a[0],bc=0;for(const v of a){const c=(freq.get(v)||0)+1;freq.set(v,c);if(c>bc){bc=c;best=v;}}return best;}return NaN;},expr._name);}
 export const col=name=>new Expr(r=>r[name],name);
 export const lit=value=>new Expr(()=>value);
 export const when=condition=>({then:value=>({otherwise:other=>new Expr((r,i)=>asExpr(condition)._fn(r,i)?asExpr(value)._fn(r,i):asExpr(other)._fn(r,i))})});

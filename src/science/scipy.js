@@ -358,7 +358,68 @@ export const stats = Object.freeze({
   /**
    * 1-D Wasserstein distance (earth mover's) between two empirical samples.
    */
-  wasserstein_distance(u_values, v_values, u_weights = null, v_weights = null) {
+  /** Energy distance between two 1-D samples (Székely). */
+  energy_distance(u, v) {
+    const a = toNumArr(u), b = toNumArr(v);
+    const n = a.length, m = b.length;
+    if (!n || !m) throw new RangeError('energy_distance needs nonempty samples');
+    let aab = 0, abb = 0, aaa = 0, bbb = 0;
+    for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) aab += Math.abs(a[i] - b[j]);
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) aaa += Math.abs(a[i] - a[j]);
+    for (let i = 0; i < m; i++) for (let j = 0; j < m; j++) bbb += Math.abs(b[i] - b[j]);
+    return 2 * aab / (n * m) - aaa / (n * n) - bbb / (m * m);
+  },
+  /** Circular mean of angles in radians (or degrees if high=360). */
+  circmean(samples, { high = 2 * Math.PI, low = 0 } = {}) {
+    const a = toNumArr(samples);
+    if (!a.length) return NaN;
+    const span = high - low;
+    let s = 0, c = 0;
+    for (const x of a) {
+      const ang = ((x - low) / span) * 2 * Math.PI;
+      s += Math.sin(ang); c += Math.cos(ang);
+    }
+    s /= a.length; c /= a.length;
+    let mean = Math.atan2(s, c);
+    if (mean < 0) mean += 2 * Math.PI;
+    return low + (mean / (2 * Math.PI)) * span;
+  },
+  /** Lightweight Gaussian KDE evaluator (1-D, Scott bandwidth). */
+  gaussian_kde(dataset) {
+    const data = finite(dataset);
+    if (data.length < 2) throw new RangeError('gaussian_kde needs >= 2 points');
+    const n = data.length;
+    const m = mean(data);
+    const sd = std(data, 1) || 1e-6;
+    const bw = sd * Math.pow(n, -0.2); // Scott
+    const inv = 1 / (bw * Math.sqrt(2 * Math.PI));
+    const evaluate = (x) => {
+      const xs = typeof x === 'number' ? [x] : toNumArr(x);
+      return xs.map((z) => {
+        let s = 0;
+        for (let i = 0; i < n; i++) {
+          const u = (z - data[i]) / bw;
+          s += Math.exp(-0.5 * u * u);
+        }
+        return (s / n) * inv * bw; // *bw cancels: inv already has 1/bw
+      });
+    };
+    // fix density factor: (1/n) * sum phi((x-xi)/bw) / bw
+    const pdf = (x) => {
+      const xs = typeof x === 'number' ? [x] : toNumArr(x);
+      const out = xs.map((z) => {
+        let s = 0;
+        for (let i = 0; i < n; i++) {
+          const u = (z - data[i]) / bw;
+          s += Math.exp(-0.5 * u * u);
+        }
+        return s / (n * bw * Math.sqrt(2 * Math.PI));
+      });
+      return typeof x === 'number' ? out[0] : out;
+    };
+    return { dataset: data, factor: bw, evaluate: pdf, pdf };
+  },
+    wasserstein_distance(u_values, v_values, u_weights = null, v_weights = null) {
     const u = toNumArr(u_values), v = toNumArr(v_values);
     if (!u.length || !v.length) throw new RangeError('wasserstein_distance needs nonempty samples');
     const uw = u_weights ? toNumArr(u_weights) : u.map(() => 1);
