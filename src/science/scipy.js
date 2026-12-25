@@ -355,7 +355,53 @@ export const stats = Object.freeze({
     }
     return { mode: best, count: bestC };
   },
-  /** Shannon entropy of probability vector (base e by default). */
+  /**
+   * 1-D Wasserstein distance (earth mover's) between two empirical samples.
+   */
+  wasserstein_distance(u_values, v_values, u_weights = null, v_weights = null) {
+    const u = toNumArr(u_values), v = toNumArr(v_values);
+    if (!u.length || !v.length) throw new RangeError('wasserstein_distance needs nonempty samples');
+    const uw = u_weights ? toNumArr(u_weights) : u.map(() => 1);
+    const vw = v_weights ? toNumArr(v_weights) : v.map(() => 1);
+    const us = u.map((x, i) => [x, uw[i]]).sort((a, b) => a[0] - b[0]);
+    const vs = v.map((x, i) => [x, vw[i]]).sort((a, b) => a[0] - b[0]);
+    const uSum = us.reduce((s, p) => s + p[1], 0);
+    const vSum = vs.reduce((s, p) => s + p[1], 0);
+    // quantile CDFs on combined support via inverse transform integration
+    let i = 0, j = 0, cu = 0, cv = 0, dist = 0, prev = null;
+    const all = [...new Set([...us.map(p => p[0]), ...vs.map(p => p[0])])].sort((a, b) => a - b);
+    // Use sorted samples and walk CDFs
+    const uvals = us.map(p => p[0]), uwt = us.map(p => p[1] / uSum);
+    const vvals = vs.map(p => p[0]), vwt = vs.map(p => p[1] / vSum);
+    // Compute via sorted union of quantiles (discrete)
+    let iu = 0, iv = 0;
+    cu = 0; cv = 0;
+    // Simplified: 1-Wasserstein between empirical measures = integral |U^{-1}-V^{-1}|
+    // Approximate with weighted sorted values
+    const makeCdf = (vals, wts) => {
+      const pts = [];
+      let c = 0;
+      for (let k = 0; k < vals.length; k++) {
+        c += wts[k];
+        pts.push({ x: vals[k], c });
+      }
+      return pts;
+    };
+    const U = makeCdf(uvals, uwt);
+    const V = makeCdf(vvals, vwt);
+    // integrate |quantile_u - quantile_v| over p in (0,1)
+    const quant = (pts, p) => {
+      for (let k = 0; k < pts.length; k++) if (pts[k].c >= p) return pts[k].x;
+      return pts[pts.length - 1].x;
+    };
+    const steps = 256;
+    for (let s = 0; s < steps; s++) {
+      const p = (s + 0.5) / steps;
+      dist += Math.abs(quant(U, p) - quant(V, p));
+    }
+    return dist / steps;
+  },
+    /** Shannon entropy of probability vector (base e by default). */
   entropy(pk, qk = null, { base = Math.E } = {}) {
     const p = toNumArr(pk).map(Number);
     const s = p.reduce((a, b) => a + b, 0);

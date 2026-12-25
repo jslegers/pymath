@@ -926,6 +926,76 @@ export function cov(m, { rowvar = true, ddof = 1 } = {}) {
   return asarray(C);
 }
 
+
+/** Replace NaN/Inf with numbers (NumPy nan_to_num). */
+export function nan_to_num(x, { nan = 0, posinf = null, neginf = null } = {}) {
+  const a = asarray(x);
+  const out = new Float64Array(a.size);
+  const pos = posinf == null ? Number.MAX_VALUE : posinf;
+  const neg = neginf == null ? -Number.MAX_VALUE : neginf;
+  for (let i = 0; i < a.size; i++) {
+    const v = Number(a._valueAtFlat(i));
+    if (Number.isNaN(v)) out[i] = nan;
+    else if (v === Infinity) out[i] = pos;
+    else if (v === -Infinity) out[i] = neg;
+    else out[i] = v;
+  }
+  return asarray(Array.from(out), a.dtype).reshape(a.shape);
+}
+
+/** Element-wise membership test. */
+export function isin(a, test_elements, { invert = false } = {}) {
+  const src = asarray(a);
+  const set = new Set(Array.from(asarray(test_elements).toArray().flat(Infinity)));
+  const out = new Uint8Array(src.size);
+  for (let i = 0; i < src.size; i++) {
+    const hit = set.has(src._valueAtFlat(i));
+    out[i] = invert ? (hit ? 0 : 1) : (hit ? 1 : 0);
+  }
+  return asarray(Array.from(out), 'bool').reshape(src.shape);
+}
+
+export function in1d(ar1, ar2, { invert = false } = {}) {
+  return isin(ar1, ar2, { invert });
+}
+
+export function union1d(ar1, ar2) {
+  const s = new Set([
+    ...Array.from(asarray(ar1).toArray().flat(Infinity)),
+    ...Array.from(asarray(ar2).toArray().flat(Infinity))
+  ]);
+  return asarray([...s].sort((a, b) => (a > b) - (a < b)));
+}
+
+export function intersect1d(ar1, ar2) {
+  const b = new Set(Array.from(asarray(ar2).toArray().flat(Infinity)));
+  const out = [];
+  const seen = new Set();
+  for (const v of Array.from(asarray(ar1).toArray().flat(Infinity))) {
+    if (b.has(v) && !seen.has(v)) { seen.add(v); out.push(v); }
+  }
+  return asarray(out.sort((a, b) => (a > b) - (a < b)));
+}
+
+export function setdiff1d(ar1, ar2) {
+  const b = new Set(Array.from(asarray(ar2).toArray().flat(Infinity)));
+  const out = [];
+  const seen = new Set();
+  for (const v of Array.from(asarray(ar1).toArray().flat(Infinity))) {
+    if (!b.has(v) && !seen.has(v)) { seen.add(v); out.push(v); }
+  }
+  return asarray(out.sort((a, b) => (a > b) - (a < b)));
+}
+
+export function setxor1d(ar1, ar2) {
+  const a = new Set(Array.from(asarray(ar1).toArray().flat(Infinity)));
+  const b = new Set(Array.from(asarray(ar2).toArray().flat(Infinity)));
+  const out = [];
+  for (const v of a) if (!b.has(v)) out.push(v);
+  for (const v of b) if (!a.has(v)) out.push(v);
+  return asarray(out.sort((x, y) => (x > y) - (x < y)));
+}
+
 export const numpy = Object.freeze({
   NDArray, array, asarray, zeros, ones, full, arange, linspace, logspace, geomspace, eye,
   add, subtract, multiply, divide, power, maximum, minimum, exp, log, sqrt, sin, cos, tan,
@@ -936,7 +1006,7 @@ export const numpy = Object.freeze({
   expandDims, flatten, ravel, repeat, tile, flip, roll, nonzero, countNonzero, cumprod, median,
   isclose, allclose, arrayEqual, outer, inner, cross, nansum, nanmean, nanmin, nanmax, nanstd,
   nanquantile, nanmedian, meshgrid, histogram, bincount, gradient, atleast_1d, atleast_2d,
-  broadcast_to, trapz, trapezoid, searchsorted, digitize, argwhere, full_like, zeros_like, ones_like, polyfit, polyval, cov
+  broadcast_to, trapz, trapezoid, searchsorted, digitize, argwhere, full_like, zeros_like, ones_like, polyfit, polyval, cov, nan_to_num, isin, in1d, union1d, intersect1d, setdiff1d, setxor1d
 });
 export default numpy;
 
