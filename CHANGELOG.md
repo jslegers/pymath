@@ -18,6 +18,7 @@ API expansion write-ups live in [`docs/expansions/`](docs/expansions/).
 | v32 | [changelogs/CHANGELOG-v32.md](changelogs/CHANGELOG-v32.md) | [V32](docs/expansions/V32-EXPANSION.md) |
 | v33 | [CHANGELOG-v33.md](changelogs/CHANGELOG-v33.md) | — |
 | v35 | [CHANGELOG-v35.md](changelogs/CHANGELOG-v35.md) | [V35](docs/expansions/V35-EXPANSION.md) |
+| v36 | [CHANGELOG-v36.md](changelogs/CHANGELOG-v36.md) | [V36](docs/expansions/V36-EXPANSION.md) |
 
 ## Latest
 

@@ -9,6 +9,7 @@
  */
 import { asarray } from './ndarray.js';
 import { linalg as npLinalg } from './advanced.js';
+import * as fftMod from './fft.js';
 
 // ---- shared numeric helpers (allocation-light where possible) ----
 const toNumArr = (a) => {
@@ -610,7 +611,136 @@ export const stats = Object.freeze({
       for (let i = 1; i < a.length; i++) out[i] = alpha * a[i] + (1 - alpha) * out[i - 1];
     }
     return Array.from(out);
-  }
+  },
+
+  /** Central moment of order n. */
+  moment(a, moment = 1) {
+    const x = finite(a);
+    if (!x.length) return NaN;
+    if (moment === 1) return 0; // central
+    const m = mean(x);
+    let s = 0;
+    for (let i = 0; i < x.length; i++) s += (x[i] - m) ** moment;
+    return s / x.length;
+  },
+  skew(a, { bias = true } = {}) {
+    const x = finite(a);
+    const n = x.length;
+    if (n < 3) return NaN;
+    const m = mean(x);
+    const m2 = variance(x, 0);
+    const m3 = this.moment(x, 3);
+    const g1 = m2 ? m3 / m2 ** 1.5 : NaN;
+    if (bias) return g1;
+    return Math.sqrt(n * (n - 1)) / (n - 2) * g1;
+  },
+  kurtosis(a, { fisher = true, bias = true } = {}) {
+    const x = finite(a);
+    const n = x.length;
+    if (n < 4) return NaN;
+    const m2 = variance(x, 0);
+    const m4 = this.moment(x, 4);
+    let g2 = m2 ? m4 / (m2 * m2) : NaN;
+    if (fisher) g2 -= 3;
+    return g2;
+  },
+  /** One-way ANOVA. Returns { statistic, pvalue } with approx F-test. */
+  f_oneway(...samples) {
+    const groups = samples.map(finite).filter((g) => g.length);
+    if (groups.length < 2) throw new RangeError("f_oneway needs >= 2 groups");
+    const k = groups.length;
+    const ns = groups.map((g) => g.length);
+    const N = ns.reduce((a, b) => a + b, 0);
+    const means = groups.map(mean);
+    const grand = sum(groups.map((g, i) => means[i] * ns[i])) / N;
+    let ssb = 0, ssw = 0;
+    for (let i = 0; i < k; i++) {
+      ssb += ns[i] * (means[i] - grand) ** 2;
+      for (const v of groups[i]) ssw += (v - means[i]) ** 2;
+    }
+    const dfb = k - 1, dfw = N - k;
+    const msb = ssb / dfb, msw = ssw / dfw;
+    const F = msw ? msb / msw : Infinity;
+    // rough p-value via regularized incomplete beta / F survival approx
+    const x = dfw / (dfw + dfb * F);
+    // use incomplete beta approximation via continued product for small cases
+    let p = 1;
+    if (Number.isFinite(F) && F > 0) {
+      // Wilson-Hilferty-ish transform of F to normal then survival
+      const h = 2 / (9 * dfw);
+      const num = F ** (1 / 3) * (1 - 2 / (9 * dfb)) - (1 - h);
+      const den = Math.sqrt(h * F ** (2 / 3) + 2 / (9 * dfb));
+      const z = den ? num / den : 0;
+      p = 1 - normalCDF(z);
+      p = Math.min(1, Math.max(0, p));
+    }
+    return { statistic: F, pvalue: p };
+  },
+  jarque_bera(a) {
+    const x = finite(a);
+    const n = x.length;
+    if (n < 2) return { statistic: NaN, pvalue: NaN };
+    const s = this.skew(x);
+    const k = this.kurtosis(x, { fisher: true }); // excess
+    const jb = (n / 6) * (s * s + (k * k) / 4);
+    // chi2 df=2 survival: exp(-x/2)
+    const p = Math.exp(-jb / 2);
+    return { statistic: jb, pvalue: Math.min(1, p) };
+  },
+  normaltest(a) {
+    return this.jarque_bera(a);
+  },
+  /** Shapiro-Wilk is heavy; provide D'Agostino-like alias via normaltest. */
+  shapiro(a) {
+    // Not a true Shapiro-Wilk — document as approximate via JB
+    const jb = this.jarque_bera(a);
+    return { statistic: jb.statistic, pvalue: jb.pvalue, method: "jarque_bera_approx" };
+  },
+  /** Pearson chi-square test of independence for 2-D contingency table. */
+  chi2_contingency(observed) {
+    const table = observed.map((r) => toNumArr(r));
+    const R = table.length, C = table[0].length;
+    const rowSum = table.map((r) => sum(r));
+    const colSum = Array.from({ length: C }, (_, j) => sum(table.map((r) => r[j])));
+    const total = sum(rowSum);
+    let chi2 = 0;
+    for (let i = 0; i < R; i++) {
+      for (let j = 0; j < C; j++) {
+        const e = rowSum[i] * colSum[j] / total;
+        if (e > 0) chi2 += (table[i][j] - e) ** 2 / e;
+      }
+    }
+    const df = (R - 1) * (C - 1);
+    // Wilson-Hilferty chi2 survival approx
+    const z = df ? ((chi2 / df) ** (1 / 3) - (1 - 2 / (9 * df))) / Math.sqrt(2 / (9 * df)) : 0;
+    const p = 1 - normalCDF(z);
+    return { statistic: chi2, pvalue: Math.min(1, Math.max(0, p)), dof: df };
+  },
+  /** Friedman test for repeated measures (ranks). */
+  friedmanchisquare(...samples) {
+    const groups = samples.map(toNumArr);
+    const k = groups.length;
+    const n = groups[0].length;
+    if (groups.some((g) => g.length !== n)) throw new RangeError("friedman: equal lengths required");
+    // rank within each block (row)
+    let rankSum = Array(k).fill(0);
+    for (let i = 0; i < n; i++) {
+      const row = groups.map((g, j) => ({ v: g[i], j }));
+      row.sort((a, b) => a.v - b.v);
+      for (let r = 0; r < k; r++) rankSum[row[r].j] += r + 1;
+    }
+    const meanRank = rankSum.map((s) => s / n);
+    const grand = (k + 1) / 2;
+    let ssb = 0;
+    for (const m of meanRank) ssb += (m - grand) ** 2;
+    const chi2 = (12 * n / (k * (k + 1))) * n * ssb; // simplified
+    const stat = (12 / (n * k * (k + 1))) * sum(rankSum.map((s) => s * s)) - 3 * n * (k + 1);
+    const df = k - 1;
+    const z = df ? ((stat / df) ** (1 / 3) - (1 - 2 / (9 * df))) / Math.sqrt(2 / (9 * df)) : 0;
+    const p = 1 - normalCDF(z);
+    return { statistic: stat, pvalue: Math.min(1, Math.max(0, p)) };
+  },
+
 });
 
 // ---- linalg ----
@@ -649,7 +779,101 @@ export const linalg = Object.freeze({
   eigvals(a) {
     if (typeof npLinalg?.eigvals === 'function') return npLinalg.eigvals(a);
     throw new Error('eigvals requires advanced linalg backend');
-  }
+  },
+
+  pinv(a, rcond = 1e-15) {
+    const A = Array.isArray(a[0]) ? a.map(toNumArr) : (() => { throw new TypeError("pinv expects 2-D"); })();
+    const m = A.length, n = A[0].length;
+    // Build square Gram matrix G and right-hand side structure
+    const invSquare = (M) => {
+      const n = M.length;
+      const a = M.map((r) => r.slice());
+      const id = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => (i === j ? 1 : 0)));
+      for (let i = 0; i < n; i++) {
+        let piv = i;
+        for (let r = i + 1; r < n; r++) if (Math.abs(a[r][i]) > Math.abs(a[piv][i])) piv = r;
+        if (Math.abs(a[piv][i]) < 1e-15) throw new RangeError("singular in pinv");
+        if (piv !== i) { [a[i], a[piv]] = [a[piv], a[i]]; [id[i], id[piv]] = [id[piv], id[i]]; }
+        const div = a[i][i];
+        for (let c = 0; c < n; c++) { a[i][c] /= div; id[i][c] /= div; }
+        for (let r = 0; r < n; r++) {
+          if (r === i) continue;
+          const f = a[r][i];
+          for (let c = 0; c < n; c++) { a[r][c] -= f * a[i][c]; id[r][c] -= f * id[i][c]; }
+        }
+      }
+      return id;
+    };
+    if (m >= n) {
+      const AtA = Array.from({ length: n }, () => Array(n).fill(0));
+      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+        let s = 0; for (let k = 0; k < m; k++) s += A[k][i] * A[k][j];
+        AtA[i][j] = s;
+      }
+      const invAtA = invSquare(AtA);
+      const out = Array.from({ length: n }, () => Array(m).fill(0));
+      for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) {
+        let s = 0; for (let k = 0; k < n; k++) s += invAtA[i][k] * A[j][k];
+        out[i][j] = s;
+      }
+      return out;
+    }
+    const AAt = Array.from({ length: m }, () => Array(m).fill(0));
+    for (let i = 0; i < m; i++) for (let j = 0; j < m; j++) {
+      let s = 0; for (let k = 0; k < n; k++) s += A[i][k] * A[j][k];
+      AAt[i][j] = s;
+    }
+    const invAAt = invSquare(AAt);
+    const out = Array.from({ length: n }, () => Array(m).fill(0));
+    for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) {
+      let s = 0; for (let k = 0; k < m; k++) s += A[k][i] * invAAt[k][j];
+      out[i][j] = s;
+    }
+    return out;
+  },
+  matrix_rank(a, tol = null) {
+    // Rank via QR-ish diagonal dominance of R from Gram-Schmidt
+    const A = Array.isArray(a[0]) ? a.map((r) => toNumArr(r).slice()) : (() => { throw new TypeError("matrix_rank expects 2-D"); })();
+    const m = A.length, n = A[0].length;
+    const cols = Array.from({ length: n }, (_, j) => A.map((r) => r[j]));
+    let rank = 0;
+    const Rdiag = [];
+    for (let j = 0; j < n; j++) {
+      let v = cols[j].slice();
+      for (let i = 0; i < rank; i++) {
+        const u = cols[i];
+        const denom = dot(u, u) || 1;
+        const coeff = dot(v, u) / denom;
+        for (let t = 0; t < v.length; t++) v[t] -= coeff * u[t];
+      }
+      const nrm = Math.sqrt(dot(v, v));
+      const eps = tol == null ? 1e-12 * Math.max(m, n) : tol;
+      if (nrm > eps) {
+        cols[rank] = v.map((x) => x / nrm);
+        rank++;
+      }
+    }
+    return rank;
+  },
+  cholesky(a) {
+    const A = Array.isArray(a[0]) ? a.map(toNumArr) : (() => { throw new TypeError("cholesky expects 2-D"); })();
+    const n = A.length;
+    const L = Array.from({ length: n }, () => Array(n).fill(0));
+    for (let i = 0; i < n; i++) {
+      for (let j = 0; j <= i; j++) {
+        let s = 0;
+        for (let k = 0; k < j; k++) s += L[i][k] * L[j][k];
+        if (i === j) {
+          const d = A[i][i] - s;
+          if (d <= 0) throw new RangeError("matrix not positive definite");
+          L[i][j] = Math.sqrt(d);
+        } else {
+          L[i][j] = (A[i][j] - s) / L[j][j];
+        }
+      }
+    }
+    return L;
+  },
 });
 
 // ---- integrate ----
@@ -720,7 +944,24 @@ export const integrate = Object.freeze({
     // Backward compatible: return number (v21 tests). Pass full_output:true for {value, abserr}.
     if (full_output) return { value, abserr: epsabs };
     return value;
-  }
+  },
+
+  fixed_quad(func, a, b, n = 5) {
+    // Gauss-Legendre n=5 nodes
+    const nodes = [
+      [-0.9061798459, 0.2369268851],
+      [-0.5384693101, 0.4786286705],
+      [0, 0.5688888889],
+      [0.5384693101, 0.4786286705],
+      [0.9061798459, 0.2369268851],
+    ];
+    const mid = 0.5 * (a + b), half = 0.5 * (b - a);
+    let s = 0;
+    for (const [xi, wi] of nodes.slice(0, n)) {
+      s += wi * func(mid + half * xi);
+    }
+    return [s * half, null];
+  },
 });
 
 // ---- optimize ----
@@ -1069,7 +1310,76 @@ export const signal = Object.freeze({
     for (let k = 0; k < half; k++) acc[k] /= nseg;
     const f = Array.from({ length: half }, (_, k) => (k * fs) / seg);
     return { f, Pxx: Array.from(acc) };
-  }
+  },
+
+  find_peaks(x, { height = null, distance = 1, prominence = null } = {}) {
+    const y = toNumArr(x);
+    const peaks = [];
+    const dist = Math.max(1, distance | 0);
+    for (let i = 1; i < y.length - 1; i++) {
+      if (y[i] > y[i - 1] && y[i] >= y[i + 1]) {
+        if (height != null && y[i] < height) continue;
+        if (peaks.length && i - peaks[peaks.length - 1] < dist) {
+          if (y[i] > y[peaks[peaks.length - 1]]) peaks[peaks.length - 1] = i;
+          continue;
+        }
+        peaks.push(i);
+      }
+    }
+    return { peaks, properties: { peak_heights: peaks.map((i) => y[i]) } };
+  },
+  medfilt(x, kernel_size = 3) {
+    const y = toNumArr(x);
+    const k = kernel_size | 0;
+    if (k < 1 || k % 2 === 0) throw new RangeError("kernel_size must be odd positive");
+    const half = (k - 1) >> 1;
+    const out = new Float64Array(y.length);
+    for (let i = 0; i < y.length; i++) {
+      const window = [];
+      for (let j = i - half; j <= i + half; j++) {
+        const idx = Math.min(y.length - 1, Math.max(0, j));
+        window.push(y[idx]);
+      }
+      window.sort((a, b) => a - b);
+      out[i] = window[half];
+    }
+    return Array.from(out);
+  },
+  /** Linear resampling to num samples. */
+  resample(x, num) {
+    const y = toNumArr(x);
+    const n = y.length;
+    const m = num | 0;
+    if (m <= 0) return [];
+    if (m === 1) return [y[0]];
+    const out = new Float64Array(m);
+    for (let i = 0; i < m; i++) {
+      const pos = (i * (n - 1)) / (m - 1);
+      const lo = Math.floor(pos), hi = Math.min(n - 1, lo + 1);
+      const t = pos - lo;
+      out[i] = y[lo] * (1 - t) + y[hi] * t;
+    }
+    return Array.from(out);
+  },
+  /** Simple periodogram via |FFT|^2 / N (uses pure JS DFT for small n). */
+  periodogram(x, { fs = 1.0 } = {}) {
+    const y = toNumArr(x);
+    const n = y.length;
+    const half = (n >> 1) + 1;
+    const pxx = new Float64Array(half);
+    // naive DFT real
+    for (let k = 0; k < half; k++) {
+      let re = 0, im = 0;
+      for (let t = 0; t < n; t++) {
+        const ang = -2 * Math.PI * k * t / n;
+        re += y[t] * Math.cos(ang);
+        im += y[t] * Math.sin(ang);
+      }
+      pxx[k] = (re * re + im * im) / n;
+    }
+    const f = Array.from({ length: half }, (_, k) => (k * fs) / n);
+    return { f: Array.from(f), Pxx: Array.from(pxx) };
+  },
 });
 
 // ---- spatial.distance ----
@@ -1104,6 +1414,18 @@ export const spatial = Object.freeze({
       let d = 0;
       for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) d++;
       return a.length ? d / a.length : 0;
+    },
+    minkowski(u, v, p = 2) {
+      const a = toNumArr(u), b = toNumArr(v);
+      let s = 0;
+      for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]) ** p;
+      return s ** (1 / p);
+    },
+    sqeuclidean(u, v) {
+      const a = toNumArr(u), b = toNumArr(v);
+      let s = 0;
+      for (let i = 0; i < a.length; i++) { const d = a[i] - b[i]; s += d * d; }
+      return s;
     },
     pdist(X, metric = 'euclidean') {
       const rows = Array.isArray(X[0]) ? X.map(toNumArr) : (() => { throw new TypeError('pdist expects 2-D array'); })();
@@ -1170,10 +1492,70 @@ export const special = Object.freeze({
     let s = 0;
     for (let i = 0; i < x.length; i++) s += Math.exp(x[i] - m);
     return m + Math.log(s);
-  }
+  },
+
+  expit(x) {
+    // logistic sigmoid; support array
+    if (typeof x === "number") return 1 / (1 + Math.exp(-x));
+    return toNumArr(x).map((v) => 1 / (1 + Math.exp(-v)));
+  },
+  logit(p) {
+    const f = (v) => Math.log(v / (1 - v));
+    if (typeof p === "number") return f(p);
+    return toNumArr(p).map(f);
+  },
+  softmax(x) {
+    const a = toNumArr(x);
+    const m = Math.max(...a);
+    const e = a.map((v) => Math.exp(v - m));
+    const s = sum(e);
+    return e.map((v) => v / s);
+  },
+  /** Digamma (psi) approximation for positive reals. */
+  digamma(x) {
+    let v = Number(x);
+    let result = 0;
+    // recurrence to large x
+    while (v < 8) {
+      result -= 1 / v;
+      v += 1;
+    }
+    const inv = 1 / v;
+    const inv2 = inv * inv;
+    result += Math.log(v) - 0.5 * inv - inv2 * (1 / 12 - inv2 * (1 / 120 - inv2 / 252));
+    return result;
+  },
+  rel_entr(x, y) {
+    // x log(x/y)
+    const a = toNumArr(x), b = toNumArr(y);
+    const out = [];
+    for (let i = 0; i < a.length; i++) {
+      if (a[i] === 0) out.push(0);
+      else if (b[i] === 0) out.push(Infinity);
+      else out.push(a[i] * Math.log(a[i] / b[i]));
+    }
+    return out;
+  },
+  kl_div(x, y) {
+    return this.rel_entr(x, y);
+  },
+  binom(n, k) {
+    return this.comb(n, k);
+  },
+});
+
+
+export const fft = Object.freeze({
+  fft: (...args) => fftMod.fft(...args),
+  ifft: (...args) => fftMod.ifft(...args),
+  rfft: (...args) => fftMod.rfft(...args),
+  irfft: (...args) => fftMod.irfft(...args),
+  fftfreq: (...args) => fftMod.fftfreq(...args),
 });
 
 export const scipy = Object.freeze({
+  fft,
+
   stats,
   linalg,
   integrate,
