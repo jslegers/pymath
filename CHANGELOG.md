@@ -1,3 +1,15 @@
+# Unreleased
+
+- Consolidated browser and Node.js worker operation implementations in
+  `src/workers/operations.js`; environment-specific worker entry points now
+  handle transport only.
+- Added shared worker protocol tests covering partial aggregation, joins,
+  validation, unknown operations, and transferable typed-array results.
+- Documented the worker message contract and operational guidance.
+- Replaced the manually curated syntax-check command with recursive coverage of
+  first-party JavaScript modules; synchronized the lockfile root version with
+  the package manifest.
+
 # Changelog
 
 Version-specific notes live in [`changelogs/`](changelogs/).

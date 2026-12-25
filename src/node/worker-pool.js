@@ -78,7 +78,7 @@ export class NodeWorkerPool {
     }
   }
 
-  run(operation, payload = {}, { transferList = [] } = {}) {
+  run(operation, payload = {}, { transferList = [], transferResult = false } = {}) {
     if (this.closed) return Promise.reject(new Error("worker pool is closed"));
     const active = this.workers.filter((record) => record.alive);
     if (active.length === 0) return Promise.reject(new Error("no live workers remain in the pool"));
@@ -98,7 +98,7 @@ export class NodeWorkerPool {
       record.pendingCount += 1;
       try {
         // Put reserved protocol fields last so payload cannot spoof them.
-        record.worker.postMessage({ ...payload, id, operation }, transferList);
+        record.worker.postMessage({ ...payload, transferResult, id, operation }, transferList);
       } catch (error) {
         this.pending.delete(id);
         record.pendingCount = Math.max(0, record.pendingCount - 1);

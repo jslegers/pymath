@@ -15,7 +15,8 @@ It offers Python-inspired APIs (math, NumPy, pandas, Polars, SciPy) plus optiona
 3. [Import map](#import-map)
 4. [Examples](#examples)
 5. [Acceleration](#acceleration)
-6. [Documentation](#documentation)
+6. [Worker runtime](#worker-runtime)
+7. [Documentation](#documentation)
 7. [Tests & CI](#tests--ci)
 8. [Scope & limitations](#scope--limitations)
 9. [Changelog](#changelog)
@@ -152,6 +153,10 @@ More copy-paste samples: [Python → JavaScript examples](docs/PYTHON-TO-JAVASCR
 Details: [Acceleration: WebGPU & WASM](docs/ACCEL-WEBGPU-WASM.md) · [XLA / CUDA / Zarr / Dask / CAS](docs/XLA-CUDA-ZARR-DASK-CAS.md)
 
 ---
+
+## Worker runtime
+
+Browser and Node.js workers share one operation implementation and message protocol. See [Worker runtime and operation protocol](docs/WORKERS.md) before adding worker operations or transferring large buffers.
 
 ## Documentation
 
