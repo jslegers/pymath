@@ -4,7 +4,7 @@
 It offers Python-inspired APIs (math, NumPy, pandas, Polars, SciPy) plus optional acceleration (WebGPU, WASM) and ecosystem-style layers (JAX/CuPy placement, xarray, Zarr, Dask, SymPy-style CAS).
 
 > Independent JS implementation — **not** an embed of CPython or a drop-in for every upstream edge case.  
-> Current package version: **1.19.0**
+> Current package version: **1.19.0** · Library milestone: **v44**
 
 ---
 
@@ -60,6 +60,7 @@ Optional: Rust + `wasm-pack` for the WASM backend; a WebGPU-capable environment 
 | **Acceleration** | WebGPU kernels, WASM loader, shared CPU kernels, adaptive backend |
 | **Ecosystem-style** | Device arrays (JAX/CuPy-like), xarray, Zarr, Dask, tracing JIT, CAS |
 | **Runtime** | Workers, distributed partitions, checkpoints, Raft/cluster helpers |
+| **Geometry (v44)** | Planar topology, polygons, offsets, geodesics, 3D meshes, signed distance functions |
 
 ---
 
@@ -83,6 +84,7 @@ import { from_array as daskArray } from 'pymath/dask';
 import { symbols, verifyFloat, symbolicDiff } from 'pymath/sympy';  // CAS helpers also as symbolic*
 import { jit } from 'pymath/jit';
 import { getCudaInfo, registerCudaBackend } from 'pymath/cuda';
+import { Polygon, haversineDistance } from 'pymath/geometry';
 ```
 
 Aliases worth knowing:
@@ -135,6 +137,20 @@ import { probeAccelerators, acceleratedMatmul } from 'pymath/accel';
 console.log(await probeAccelerators());
 await acceleratedMatmul(A, B, m, k, n, { backend: 'auto' });
 ```
+
+### Computational geometry (v44)
+
+```js
+import { Polygon, offsetPolygon, haversineDistance, SDF } from 'pymath/geometry';
+
+const region = new Polygon([[0, 0], [4, 0], [4, 3], [0, 3]]);
+console.log(region.area);                  // 12
+console.log(offsetPolygon(region, 1).area);
+console.log(haversineDistance([4.35, 50.85], [4.90, 52.37]));
+console.log(SDF.circle([0, 0], 2)([1, 0])); // -1
+```
+
+See [v44 computational geometry guide](docs/expansions/V44-EXPANSION.md) for API scope and limitations.
 
 More copy-paste samples: [Python → JavaScript examples](docs/PYTHON-TO-JAVASCRIPT-EXAMPLES.md).
 

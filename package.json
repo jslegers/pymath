@@ -44,7 +44,8 @@
     "./parquet": "./src/science/parquet.js",
     "./raft": "./src/science/raft-cluster.js",
     "./polars": "./src/science/polars.js",
-    "./scipy": "./src/science/scipy.js"
+    "./scipy": "./src/science/scipy.js",
+    "./geometry": "./src/geometry/index.js"
   },
   "scripts": {
     "test": "node --test tests/*.test.js",

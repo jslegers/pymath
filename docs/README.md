@@ -1,6 +1,6 @@
 # pymath documentation
 
-Guide to the library as of **v1.19**.
+Guide to the library as of **v44**.
 
 ---
 
@@ -29,6 +29,7 @@ Guide to the library as of **v1.19**.
 | Acceleration (CPU/WASM/WebGPU) | [api/accel.md](api/accel.md) |
 | Numeric tricks | [api/numeric-tricks.md](api/numeric-tricks.md) |
 | Ecosystem (JAX/xarray/Zarr/Dask/CAS/JIT/CUDA) | [api/ecosystem.md](api/ecosystem.md) |
+| Computational geometry | [expansions/V44-EXPANSION.md](expansions/V44-EXPANSION.md) |
 | Runtime / storage / distributed | [api/runtime.md](api/runtime.md) |
 
 Pages are generated from module JSDoc and export lists. Guides below cover behavior, limits, and ops.
@@ -53,7 +54,7 @@ Legacy flat API filenames (`NUMPY-API.md`, …) redirect into [api/](api/).
 
 ## Historical
 
-- [expansions/](expansions/) — version expansion notes (`V22`–`V43`)
+- [expansions/](expansions/) — version expansion notes (`V22`–`V44`)
 - [../changelogs/](../changelogs/) — per-version changelogs
 - `PRODUCTION-V14.md` … `PRODUCTION-V20.md` — historical milestones (prefer [PRODUCTION-RUNTIME.md](PRODUCTION-RUNTIME.md))
 

@@ -16,6 +16,7 @@ Guides and tutorials remain in the parent [docs/](../README.md) folder.
 | Numeric tricks | [numeric-tricks.md](numeric-tricks.md) | `numeric_tricks.js` |
 | Ecosystem layers | [ecosystem.md](ecosystem.md) | jax/xarray/zarr/dask/sympy/jit/cuda |
 | Runtime / storage | [runtime.md](runtime.md) | storage, arrow, distributed, production |
+| Computational geometry | [geometry.md](geometry.md) | `src/geometry/*` (v44) |
 
 ## Conventions
 

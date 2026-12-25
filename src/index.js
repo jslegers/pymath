@@ -133,3 +133,6 @@ export {
   solve as symbolicSolve,
   Poly as SymbolicPoly,
 } from "./science/sympy.js";
+
+// v44 computational geometry expansion
+export * as geometry from './geometry/index.js';

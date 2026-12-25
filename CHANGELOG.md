@@ -1,5 +1,7 @@
 # Unreleased
 
+- See [v44](changelogs/CHANGELOG-v44.md) for the computational geometry expansion.
+
 - Consolidated browser and Node.js worker operation implementations in
   `src/workers/operations.js`; environment-specific worker entry points now
   handle transport only.
