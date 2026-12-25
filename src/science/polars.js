@@ -2,7 +2,7 @@
  * Polars-inspired columnar query API. LazyFrame defers operations until collect().
  * Expressions are immutable and evaluate once per row; no external dependency required.
  */
-import { DataFrame, Series, concat } from './dataframe.js';
+import { DataFrame, Series, concat, merge } from './dataframe.js';
 
 export class Expr {
   constructor(fn, name=null) { this._fn=fn; this._name=name; }
@@ -19,6 +19,16 @@ export class Expr {
   isNull(){return new Expr((r,i)=>r[this._name]==null,this._name);}
   isNotNull(){return new Expr((r,i)=>r[this._name]!=null,this._name);}
   abs(){return new Expr((r,i)=>Math.abs(this._fn(r,i)),this._name);}
+  isIn(values){const set=new Set(values);return new Expr((r,i)=>set.has(this._fn(r,i)),this._name);}
+  between(low,high){return this.ge(low).and(this.le(high));}
+  fillNull(value){return new Expr((r,i)=>{const v=this._fn(r,i);return v==null?asExpr(value)._fn(r,i):v;},this._name);}
+  round(decimals=0){const f=10**decimals;return new Expr((r,i)=>Math.round(this._fn(r,i)*f)/f,this._name);}
+  floor(){return new Expr((r,i)=>Math.floor(this._fn(r,i)),this._name);}
+  ceil(){return new Expr((r,i)=>Math.ceil(this._fn(r,i)),this._name);}
+  lower(){return new Expr((r,i)=>String(this._fn(r,i)??'').toLowerCase(),this._name);}
+  upper(){return new Expr((r,i)=>String(this._fn(r,i)??'').toUpperCase(),this._name);}
+  contains(text){return new Expr((r,i)=>String(this._fn(r,i)??'').includes(text),this._name);}
+  isFinite(){return new Expr((r,i)=>Number.isFinite(Number(this._fn(r,i))),this._name);}
   sqrt(){return new Expr((r,i)=>Math.sqrt(this._fn(r,i)),this._name);}
   log(){return new Expr((r,i)=>Math.log(this._fn(r,i)),this._name);}
   sum(){return aggregate(this,'sum');} mean(){return aggregate(this,'mean');}
@@ -41,6 +51,9 @@ export class LazyFrame {
   drop(...names){return this._add({type:'drop',names:names.flat()});}
   sort(by,options={}){return this._add({type:'sort',by:Array.isArray(by)?by:[by],descending:options.descending??false});}
   limit(n){if(!Number.isInteger(n)||n<0)throw new RangeError('limit must be a non-negative integer');return this._add({type:'limit',n});}
+  unique(subset=null){return this._add({type:'unique',subset});}
+  join(other,{on,leftOn=on,rightOn=on,how='inner',suffixes=['_x','_y']}={}){return this._add({type:'join',other,on,leftOn,rightOn,how,suffixes});}
+  reverse(){return this._add({type:'reverse'});}
   groupBy(...by){return new LazyGroupBy(this,by.flat());}
   collect(){
     let df=this._source instanceof DataFrame?this._source:new DataFrame(this._source);
@@ -52,6 +65,9 @@ export class LazyFrame {
       else if(op.type==='drop')df=df.drop(op.names);
       else if(op.type==='sort'){const by=op.by.map(x=>typeof x==='string'?x:x._name);df=df.sortValues(by,!op.descending);}
       else if(op.type==='limit')df=df.head(op.n);
+      else if(op.type==='unique')df=df.dropDuplicates(op.subset??df.columns);
+      else if(op.type==='join')df=df.join(op.other instanceof DataFrame?op.other:new DataFrame(op.other),op);
+      else if(op.type==='reverse')df=df._takeIds(Array.from({length:df.length},(_,i)=>df.length-1-i));
       else if(op.type==='groupAgg')df=df.groupBy(op.by).agg(op.spec);
     }
     return df;
@@ -68,5 +84,5 @@ class LazyGroupBy {
 export const lazy=df=>new LazyFrame(df);
 export const fromRecords=rows=>new DataFrame(rows);
 export const readCsv=(text,options)=>DataFrame.readCSV(text,options);
-export const polars=Object.freeze({DataFrame,Series,LazyFrame,Expr,col,lit,when,lazy,fromRecords,readCsv,concat});
+export const polars=Object.freeze({DataFrame,Series,LazyFrame,Expr,col,lit,when,lazy,fromRecords,readCsv,concat,join:merge});
 export default polars;
