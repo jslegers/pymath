@@ -258,8 +258,15 @@ export const stats = Object.freeze({
     const m = mean(x);
     const s = std(x, 1);
     const se = s / Math.sqrt(n);
-    const statistic = se ? (m - popmean) / se : NaN;
-    const pvalue = Number.isFinite(statistic) ? 2 * (1 - normalCDF(Math.abs(statistic))) : NaN;
+    // zero variance: if mean matches popmean, statistic=0 and p=1; else infinite statistic
+    let statistic, pvalue;
+    if (!se) {
+      statistic = m === popmean ? 0 : (m > popmean ? Infinity : -Infinity);
+      pvalue = m === popmean ? 1 : 0;
+    } else {
+      statistic = (m - popmean) / se;
+      pvalue = 2 * (1 - normalCDF(Math.abs(statistic)));
+    }
     return { statistic, pvalue };
   },
   ttest_ind(a, b, { equal_var = true } = {}) {
@@ -281,6 +288,12 @@ export const stats = Object.freeze({
     const statistic = se ? (mx - my) / se : NaN;
     const pvalue = Number.isFinite(statistic) ? 2 * (1 - normalCDF(Math.abs(statistic))) : NaN;
     return { statistic, pvalue, df };
+  },
+  ttest_rel(a, b) {
+    const x = finite(a), y = finite(b);
+    if (x.length !== y.length || x.length < 2) throw new RangeError('ttest_rel needs paired samples of equal length >= 2');
+    const d = x.map((v, i) => v - y[i]);
+    return this.ttest_1samp(d, 0);
   },
   chisquare(f_obs, f_exp = null) {
     const obs = toNumArr(f_obs);
@@ -943,6 +956,13 @@ export const spatial = Object.freeze({
       const out = [];
       for (let i = 0; i < n - 1; i++) for (let j = i + 1; j < n; j++) out.push(fn.call(this, rows[i], rows[j]));
       return out;
+    },
+    /** Pairwise distances between each pair of the two collections of inputs. */
+    cdist(XA, XB, metric = 'euclidean') {
+      const A = Array.isArray(XA[0]) ? XA.map(toNumArr) : (() => { throw new TypeError('cdist expects 2-D'); })();
+      const B = Array.isArray(XB[0]) ? XB.map(toNumArr) : (() => { throw new TypeError('cdist expects 2-D'); })();
+      const fn = this[metric] || this.euclidean;
+      return A.map((u) => B.map((v) => fn.call(this, u, v)));
     }
   })
 });

@@ -802,6 +802,130 @@ export function digitize(x, bins, right = false) {
   return asarray(Array.from(out), 'int32');
 }
 
+
+/** Indices where condition is nonzero (flattened). */
+export function argwhere(x) {
+  const a = asarray(x);
+  const out = [];
+  // return list of coordinate tuples for True/nonzero entries
+  const shape = a.shape;
+  const ndim = a.ndim;
+  for (let flat = 0; flat < a.size; flat++) {
+    const v = a._valueAtFlat(flat);
+    if (v) {
+      const coords = [];
+      let rem = flat;
+      for (let d = ndim - 1; d >= 0; d--) {
+        const s = shape[d];
+        coords.unshift(rem % s);
+        rem = Math.floor(rem / s);
+      }
+      out.push(coords);
+    }
+  }
+  return out.length ? asarray(out) : asarray([]).reshape([0, Math.max(ndim, 1)]);
+}
+
+/** full_like — new array with same shape filled with fill_value. */
+export function full_like(x, fill_value, dtype = null) {
+  const a = asarray(x);
+  const total = a.size;
+  const data = Array.from({ length: total }, () => fill_value);
+  const out = asarray(data, dtype || a.dtype);
+  return out.reshape(a.shape);
+}
+
+export function zeros_like(x) { return full_like(x, 0); }
+export function ones_like(x) { return full_like(x, 1); }
+
+/**
+ * Least-squares polynomial fit of degree `deg`.
+ * Returns coefficients highest-power first (NumPy style).
+ */
+export function polyfit(x, y, deg) {
+  const xs = Array.from(asarray(x).toArray().flat(Infinity), Number);
+  const ys = Array.from(asarray(y).toArray().flat(Infinity), Number);
+  if (xs.length !== ys.length) throw new RangeError('x and y length mismatch');
+  const n = xs.length;
+  const d = deg | 0;
+  if (d < 0 || d >= n) throw new RangeError('invalid polynomial degree');
+  // Vandermonde (n x (d+1)), columns x^d ... x^0
+  const cols = d + 1;
+  const V = Array.from({ length: n }, (_, i) => {
+    const row = new Float64Array(cols);
+    let p = 1;
+    for (let j = cols - 1; j >= 0; j--) { row[j] = p; p *= xs[i]; }
+    return row;
+  });
+  // Normal equations V^T V c = V^T y
+  const ATA = Array.from({ length: cols }, () => new Float64Array(cols));
+  const ATy = new Float64Array(cols);
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < cols; j++) {
+      ATy[j] += V[i][j] * ys[i];
+      for (let k = 0; k < cols; k++) ATA[j][k] += V[i][j] * V[i][k];
+    }
+  }
+  // Gaussian elimination
+  const aug = ATA.map((row, j) => [...row, ATy[j]]);
+  for (let col = 0; col < cols; col++) {
+    let piv = col;
+    for (let r = col + 1; r < cols; r++) if (Math.abs(aug[r][col]) > Math.abs(aug[piv][col])) piv = r;
+    [aug[col], aug[piv]] = [aug[piv], aug[col]];
+    const div = aug[col][col] || 1e-15;
+    for (let c = col; c <= cols; c++) aug[col][c] /= div;
+    for (let r = 0; r < cols; r++) {
+      if (r === col) continue;
+      const f = aug[r][col];
+      for (let c = col; c <= cols; c++) aug[r][c] -= f * aug[col][c];
+    }
+  }
+  return asarray(aug.map((row) => row[cols]));
+}
+
+/** Evaluate polynomial (highest-power first coeffs) at x. */
+export function polyval(p, x) {
+  const c = Array.from(asarray(p).toArray().flat(Infinity), Number);
+  const evaluate = (t) => {
+    let y = 0;
+    for (let i = 0; i < c.length; i++) y = y * t + c[i];
+    return y;
+  };
+  if (typeof x === 'number') return evaluate(x);
+  const xs = Array.from(asarray(x).toArray().flat(Infinity), Number);
+  return asarray(xs.map(evaluate));
+}
+
+/** Sample covariance matrix (columns are variables). rowvar=true means rows are variables. */
+export function cov(m, { rowvar = true, ddof = 1 } = {}) {
+  let A = asarray(m);
+  if (A.ndim === 1) A = A.reshape([1, A.size]);
+  if (A.ndim !== 2) throw new RangeError('cov expects 1-D or 2-D');
+  // ensure variables in rows
+  let data;
+  if (rowvar) {
+    data = Array.from({ length: A.shape[0] }, (_, i) =>
+      Array.from({ length: A.shape[1] }, (_, j) => Number(A.get(i, j)))
+    );
+  } else {
+    data = Array.from({ length: A.shape[1] }, (_, j) =>
+      Array.from({ length: A.shape[0] }, (_, i) => Number(A.get(i, j)))
+    );
+  }
+  const p = data.length, n = data[0].length;
+  const means = data.map((row) => row.reduce((s, v) => s + v, 0) / n);
+  const C = Array.from({ length: p }, () => Array(p).fill(0));
+  const denom = Math.max(1, n - ddof);
+  for (let i = 0; i < p; i++) {
+    for (let j = i; j < p; j++) {
+      let s = 0;
+      for (let t = 0; t < n; t++) s += (data[i][t] - means[i]) * (data[j][t] - means[j]);
+      C[i][j] = C[j][i] = s / denom;
+    }
+  }
+  return asarray(C);
+}
+
 export const numpy = Object.freeze({
   NDArray, array, asarray, zeros, ones, full, arange, linspace, logspace, geomspace, eye,
   add, subtract, multiply, divide, power, maximum, minimum, exp, log, sqrt, sin, cos, tan,
@@ -812,7 +936,7 @@ export const numpy = Object.freeze({
   expandDims, flatten, ravel, repeat, tile, flip, roll, nonzero, countNonzero, cumprod, median,
   isclose, allclose, arrayEqual, outer, inner, cross, nansum, nanmean, nanmin, nanmax, nanstd,
   nanquantile, nanmedian, meshgrid, histogram, bincount, gradient, atleast_1d, atleast_2d,
-  broadcast_to, trapz, trapezoid, searchsorted, digitize
+  broadcast_to, trapz, trapezoid, searchsorted, digitize, argwhere, full_like, zeros_like, ones_like, polyfit, polyval, cov
 });
 export default numpy;
 
