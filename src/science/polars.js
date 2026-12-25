@@ -1,0 +1,72 @@
+/**
+ * Polars-inspired columnar query API. LazyFrame defers operations until collect().
+ * Expressions are immutable and evaluate once per row; no external dependency required.
+ */
+import { DataFrame, Series, concat } from './dataframe.js';
+
+export class Expr {
+  constructor(fn, name=null) { this._fn=fn; this._name=name; }
+  alias(name) { return new Expr(this._fn, name); }
+  cast(type) { return new Expr((r,i)=>{const v=this._fn(r,i); return type==='string'?String(v):type==='boolean'?Boolean(v):type==='int'?Math.trunc(Number(v)):Number(v);},this._name); }
+  _binary(other, fn) { const rhs=asExpr(other); return new Expr((r,i)=>fn(this._fn(r,i),rhs._fn(r,i)),this._name); }
+  add(x){return this._binary(x,(a,b)=>a+b);} sub(x){return this._binary(x,(a,b)=>a-b);}
+  mul(x){return this._binary(x,(a,b)=>a*b);} div(x){return this._binary(x,(a,b)=>a/b);}
+  eq(x){return this._binary(x,(a,b)=>a===b);} neq(x){return this._binary(x,(a,b)=>a!==b);}
+  gt(x){return this._binary(x,(a,b)=>a>b);} ge(x){return this._binary(x,(a,b)=>a>=b);}
+  lt(x){return this._binary(x,(a,b)=>a<b);} le(x){return this._binary(x,(a,b)=>a<=b);}
+  and(x){return this._binary(x,(a,b)=>Boolean(a&&b));} or(x){return this._binary(x,(a,b)=>Boolean(a||b));}
+  not(){return new Expr((r,i)=>!this._fn(r,i),this._name);}
+  isNull(){return new Expr((r,i)=>r[this._name]==null,this._name);}
+  isNotNull(){return new Expr((r,i)=>r[this._name]!=null,this._name);}
+  abs(){return new Expr((r,i)=>Math.abs(this._fn(r,i)),this._name);}
+  sqrt(){return new Expr((r,i)=>Math.sqrt(this._fn(r,i)),this._name);}
+  log(){return new Expr((r,i)=>Math.log(this._fn(r,i)),this._name);}
+  sum(){return aggregate(this,'sum');} mean(){return aggregate(this,'mean');}
+  min(){return aggregate(this,'min');} max(){return aggregate(this,'max');} count(){return aggregate(this,'count');}
+}
+function asExpr(x){return x instanceof Expr?x:lit(x);}
+function aggregate(expr,op){return new Expr((rows)=>{const a=rows.map((r,i)=>expr._fn(r,i)).filter(v=>v!=null&&Number.isFinite(Number(v))).map(Number);if(op==='count')return a.length;if(!a.length)return NaN;if(op==='sum')return a.reduce((x,y)=>x+y,0);if(op==='mean')return a.reduce((x,y)=>x+y,0)/a.length;return op==='min'?Math.min(...a):Math.max(...a);},expr._name);}
+export const col=name=>new Expr(r=>r[name],name);
+export const lit=value=>new Expr(()=>value);
+export const when=condition=>({then:value=>({otherwise:other=>new Expr((r,i)=>asExpr(condition)._fn(r,i)?asExpr(value)._fn(r,i):asExpr(other)._fn(r,i))})});
+function records(df){return df.toRecords();}
+function evaluateExpr(expr, rows, name){return rows.map((r,i)=>expr._fn(r,i));}
+export class LazyFrame {
+  constructor(source, ops=[]){this._source=source;this._ops=ops;}
+  _add(op){return new LazyFrame(this._source,[...this._ops,op]);}
+  select(...items){items=items.flat();return this._add({type:'select',items});}
+  filter(predicate){if(typeof predicate!=='function'&&!(predicate instanceof Expr))throw new TypeError('filter expects a function or Expr');return this._add({type:'filter',predicate});}
+  withColumns(...items){return this._add({type:'with',items:items.flat()});}
+  withColumn(name,expr){return this.withColumns(expr instanceof Expr?expr.alias(name):new Expr(()=>expr,name));}
+  drop(...names){return this._add({type:'drop',names:names.flat()});}
+  sort(by,options={}){return this._add({type:'sort',by:Array.isArray(by)?by:[by],descending:options.descending??false});}
+  limit(n){if(!Number.isInteger(n)||n<0)throw new RangeError('limit must be a non-negative integer');return this._add({type:'limit',n});}
+  groupBy(...by){return new LazyGroupBy(this,by.flat());}
+  collect(){
+    let df=this._source instanceof DataFrame?this._source:new DataFrame(this._source);
+    for(const op of this._ops){
+      const rows=records(df);
+      if(op.type==='filter')df=df.filter((r,i)=>op.predicate instanceof Expr?Boolean(op.predicate._fn(r,i)):Boolean(op.predicate(r,i)));
+      else if(op.type==='select'){const out={};for(const item of op.items){if(typeof item==='string')out[item]=df.get(item).toArray();else if(item instanceof Expr){const name=item._name??`column_${Object.keys(out).length}`;out[name]=evaluateExpr(item,rows,name);}else throw new TypeError('select items must be column names or expressions');}df=new DataFrame(out);}
+      else if(op.type==='with'){const out=Object.fromEntries(df.columns.map(c=>[c,df.get(c).toArray()]));for(const e of op.items){if(!(e instanceof Expr)||!e._name)throw new TypeError('withColumns expressions require alias(name)');out[e._name]=evaluateExpr(e,rows,e._name);}df=new DataFrame(out,{index:df.index});}
+      else if(op.type==='drop')df=df.drop(op.names);
+      else if(op.type==='sort'){const by=op.by.map(x=>typeof x==='string'?x:x._name);df=df.sortValues(by,!op.descending);}
+      else if(op.type==='limit')df=df.head(op.n);
+      else if(op.type==='groupAgg')df=df.groupBy(op.by).agg(op.spec);
+    }
+    return df;
+  }
+  collectAsync(){return Promise.resolve(this.collect());}
+  explain(){return ['SCAN '+(this._source.constructor?.name??'DataFrame'),...this._ops.map(o=>o.type.toUpperCase())].join('\n');}
+}
+class LazyGroupBy {
+  constructor(lazy,by){this.lazy=lazy;this.by=by;}
+  agg(spec){return this.lazy._add({type:'groupAgg',by:this.by,spec});}
+  sum(){const df=this.lazy._source instanceof DataFrame?this.lazy._source:new DataFrame(this.lazy._source);return this.agg(Object.fromEntries(df.columns.filter(c=>!this.by.includes(c)).map(c=>[c,'sum'])));}
+  mean(){const df=this.lazy._source instanceof DataFrame?this.lazy._source:new DataFrame(this.lazy._source);return this.agg(Object.fromEntries(df.columns.filter(c=>!this.by.includes(c)).map(c=>[c,'mean'])));}
+}
+export const lazy=df=>new LazyFrame(df);
+export const fromRecords=rows=>new DataFrame(rows);
+export const readCsv=(text,options)=>DataFrame.readCSV(text,options);
+export const polars=Object.freeze({DataFrame,Series,LazyFrame,Expr,col,lit,when,lazy,fromRecords,readCsv,concat});
+export default polars;

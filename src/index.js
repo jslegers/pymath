@@ -73,3 +73,7 @@ export { blockedLU, blockedQR, blockedCholesky } from './science/blocked-factori
 export { createQuorumClusterRegistry } from './science/distributed-runtime.js';
 
 export { createRaftNode } from './science/raft-cluster.js';
+
+// v21: Polars-inspired lazy query API and SciPy-inspired numerical modules.
+export { Expr, LazyFrame, col, lit, when, lazy, fromRecords, readCsv, polars } from './science/polars.js';
+export { stats as scipyStats, linalg as scipyLinalg, integrate as scipyIntegrate, optimize as scipyOptimize, interpolate as scipyInterpolate, special as scipySpecial, scipy } from './science/scipy.js';
