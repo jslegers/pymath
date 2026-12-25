@@ -1,6 +1,6 @@
 {
   "name": "pymath",
-  "version": "1.19.0",
+  "version": "1.20.0",
   "private": false,
   "type": "module",
   "description": "A cross-platform JavaScript numerical toolkit with browser and Node.js worker support and an optional Rust/WebAssembly backend.",

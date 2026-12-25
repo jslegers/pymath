@@ -219,3 +219,8 @@ Benchmarks and differential checks against CPython (optional) are described in [
 - Aggregate index: [CHANGELOG.md](CHANGELOG.md)
 - Per-version files: [changelogs/](changelogs/)
 - Expansion write-ups: [docs/expansions/](docs/expansions/)
+
+
+### Geometry (v45)
+
+See [the geometry API guide](docs/api/geometry.md) and [v45 expansion notes](docs/expansions/V45-EXPANSION.md) for shape bounds, circles, ellipses, arcs, polylines and polygons with holes.

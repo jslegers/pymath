@@ -1,5 +1,7 @@
 # Unreleased
 
+- See [v45](changelogs/CHANGELOG-v45.md) for shape-oriented geometry enrichment.
+
 - See [v44](changelogs/CHANGELOG-v44.md) for the computational geometry expansion.
 
 - Consolidated browser and Node.js worker operation implementations in

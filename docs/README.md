@@ -72,3 +72,9 @@ Legacy flat API filenames (`NUMPY-API.md`, …) redirect into [api/](api/).
 | `jitTrace` | JIT |
 | `Expr` | Polars |
 | `SymbolicExpr` | CAS |
+
+
+## Geometry releases
+
+- [v45 shape-oriented geometry expansion](expansions/V45-EXPANSION.md)
+- [Geometry API reference](api/geometry.md)
