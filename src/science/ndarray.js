@@ -758,6 +758,50 @@ export function nanpercentile(x, q) {
   return Array.isArray(q) ? asarray(out) : out[0];
 }
 
+
+/**
+ * Binary search insertion indices into a sorted 1-D array (NumPy searchsorted).
+ * side: 'left' | 'right'
+ */
+export function searchsorted(a, v, side = 'left') {
+  const arr = Array.from(asarray(a).toArray().flat(Infinity), Number);
+  const vals = Array.isArray(v) || ArrayBuffer.isView(v) || (v && typeof v === 'object' && v.toArray)
+    ? Array.from(asarray(v).toArray().flat(Infinity), Number)
+    : [Number(v)];
+  const out = new Int32Array(vals.length);
+  const right = side === 'right';
+  for (let t = 0; t < vals.length; t++) {
+    const x = vals[t];
+    let lo = 0, hi = arr.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (right ? arr[mid] <= x : arr[mid] < x) lo = mid + 1;
+      else hi = mid;
+    }
+    out[t] = lo;
+  }
+  return Array.isArray(v) || ArrayBuffer.isView(v) || (v && v.toArray) ? asarray(Array.from(out), 'int32') : out[0];
+}
+
+/** Bin data into indices given bin edges (NumPy digitize). */
+export function digitize(x, bins, right = false) {
+  const edges = Array.from(asarray(bins).toArray().flat(Infinity), Number);
+  // assume edges sorted ascending
+  const src = asarray(x);
+  const out = new Int32Array(src.size);
+  for (let i = 0; i < src.size; i++) {
+    const val = Number(src._valueAtFlat(i));
+    let lo = 0, hi = edges.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (right ? edges[mid] < val : edges[mid] <= val) lo = mid + 1;
+      else hi = mid;
+    }
+    out[i] = lo;
+  }
+  return asarray(Array.from(out), 'int32');
+}
+
 export const numpy = Object.freeze({
   NDArray, array, asarray, zeros, ones, full, arange, linspace, logspace, geomspace, eye,
   add, subtract, multiply, divide, power, maximum, minimum, exp, log, sqrt, sin, cos, tan,
@@ -768,7 +812,7 @@ export const numpy = Object.freeze({
   expandDims, flatten, ravel, repeat, tile, flip, roll, nonzero, countNonzero, cumprod, median,
   isclose, allclose, arrayEqual, outer, inner, cross, nansum, nanmean, nanmin, nanmax, nanstd,
   nanquantile, nanmedian, meshgrid, histogram, bincount, gradient, atleast_1d, atleast_2d,
-  broadcast_to, trapz, trapezoid
+  broadcast_to, trapz, trapezoid, searchsorted, digitize
 });
 export default numpy;
 

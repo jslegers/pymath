@@ -389,6 +389,36 @@ export const stats = Object.freeze({
     return { statistic: d, pvalue: p };
   },
   /**
+   * Mann–Whitney U (two-sided, asymptotic normal p-value).
+   */
+  mannwhitneyu(x, y, { alternative = 'two-sided' } = {}) {
+    const a = finite(x), b = finite(y);
+    const n1 = a.length, n2 = b.length;
+    if (!n1 || !n2) throw new RangeError('mannwhitneyu needs nonempty samples');
+    const combined = a.map((v) => ({ v, g: 0 })).concat(b.map((v) => ({ v, g: 1 })));
+    combined.sort((p, q) => p.v - q.v || p.g - q.g);
+    const ranks = new Float64Array(combined.length);
+    let i = 0;
+    while (i < combined.length) {
+      let j = i + 1;
+      while (j < combined.length && combined[j].v === combined[i].v) j++;
+      const avg = (i + 1 + j) / 2;
+      for (let k = i; k < j; k++) ranks[k] = avg;
+      i = j;
+    }
+    let R1 = 0;
+    for (let k = 0; k < combined.length; k++) if (combined[k].g === 0) R1 += ranks[k];
+    const U1 = R1 - (n1 * (n1 + 1)) / 2;
+    const U = Math.min(U1, n1 * n2 - U1);
+    const mu = n1 * n2 / 2;
+    const sigma = Math.sqrt(n1 * n2 * (n1 + n2 + 1) / 12);
+    const z = sigma ? (U - mu) / sigma : 0;
+    let pvalue = 2 * (1 - normalCDF(Math.abs(z)));
+    if (alternative === 'less') pvalue = normalCDF(z);
+    else if (alternative === 'greater') pvalue = 1 - normalCDF(z);
+    return { statistic: U1, pvalue };
+  },
+    /**
    * Percentile bootstrap for a scalar statistic.
    * @param {number[]} data
    * @param {(sample:number[])=>number} statistic
@@ -826,6 +856,50 @@ export const signal = Object.freeze({
       out[i] = s;
     }
     return Array.from(out);
+  },
+  /**
+   * Welch periodogram PSD estimate for real signals.
+   * Returns { f, Pxx }. Frequencies in cycles/sample when fs=1.
+   */
+  welch(x, { fs = 1, nperseg = null, noverlap = null, window = 'hann' } = {}) {
+    const y = toNumArr(x);
+    const n = y.length;
+    let seg = nperseg == null ? Math.min(256, n) : nperseg;
+    if (seg > n) seg = n;
+    if (seg < 2) throw new RangeError('nperseg too small');
+    let nov = noverlap == null ? Math.floor(seg / 2) : noverlap;
+    if (nov >= seg) nov = seg - 1;
+    const step = Math.max(1, seg - nov);
+    const w = new Float64Array(seg);
+    let wss = 0;
+    for (let i = 0; i < seg; i++) {
+      w[i] = window === 'hann' && seg > 1
+        ? 0.5 * (1 - Math.cos((2 * Math.PI * i) / (seg - 1)))
+        : 1;
+      wss += w[i] * w[i];
+    }
+    const half = Math.floor(seg / 2) + 1;
+    const acc = new Float64Array(half);
+    let nseg = 0;
+    for (let start = 0; start + seg <= n; start += step) {
+      const segment = new Float64Array(seg);
+      for (let i = 0; i < seg; i++) segment[i] = y[start + i] * w[i];
+      for (let k = 0; k < half; k++) {
+        let re = 0, im = 0;
+        for (let t = 0; t < seg; t++) {
+          const ang = (-2 * Math.PI * k * t) / seg;
+          re += segment[t] * Math.cos(ang);
+          im += segment[t] * Math.sin(ang);
+        }
+        const p = (re * re + im * im) / (wss * fs);
+        acc[k] += (k === 0 || (seg % 2 === 0 && k === half - 1)) ? p : 2 * p;
+      }
+      nseg++;
+    }
+    if (!nseg) throw new RangeError('no segments');
+    for (let k = 0; k < half; k++) acc[k] /= nseg;
+    const f = Array.from({ length: half }, (_, k) => (k * fs) / seg);
+    return { f, Pxx: Array.from(acc) };
   }
 });
 

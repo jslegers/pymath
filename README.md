@@ -4,7 +4,7 @@
 
 > `pymath` is an independent JavaScript implementation. It does not embed Python or depend on the Python NumPy package. Its array API is a useful NumPy-inspired subset, not a drop-in implementation of all NumPy features.
 
-**v25** adds logspace/geomspace/trapz, KS test, Polars cumsum/diff, faster histogram. **v24** adds NumPy `unique` counts / `convolve` / `moving_average`, FFT `periodogram`, SciPy bootstrap & Gaussian smooth, Polars rolling/lag. **v23** expanded SciPy-inspired stats (t-tests, rank correlations, distributions), signal (`convolve`/`correlate`), spatial distances, optimization (`curve_fit`, Nelder–Mead), integration (`simpson`/`quad`), and Polars expression helpers. See [V23-EXPANSION.md](docs/V23-EXPANSION.md) and `examples/scipy-v23.mjs`.
+**v26** adds searchsorted/digitize, Welch PSD, Mann–Whitney, pinv. **v25** adds logspace/geomspace/trapz, KS test, Polars cumsum/diff, faster histogram. **v24** adds NumPy `unique` counts / `convolve` / `moving_average`, FFT `periodogram`, SciPy bootstrap & Gaussian smooth, Polars rolling/lag. **v23** expanded SciPy-inspired stats (t-tests, rank correlations, distributions), signal (`convolve`/`correlate`), spatial distances, optimization (`curve_fit`, Nelder–Mead), integration (`simpson`/`quad`), and Polars expression helpers. See [V23-EXPANSION.md](docs/V23-EXPANSION.md) and `examples/scipy-v23.mjs`.
 
 ## Usage examples
 
