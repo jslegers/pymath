@@ -561,10 +561,214 @@ export function cross(a, b) {
  * Public NumPy exports: numpy.
  * @public
  */
-export function meshgrid(x,y,{indexing='xy'}={}){x=Array.from(asarray(x));y=Array.from(asarray(y));if(!['xy','ij'].includes(indexing))throw new TypeError('indexing must be xy or ij');const rows=indexing==='xy'?y.length:x.length,cols=indexing==='xy'?x.length:y.length;const gx=Array.from({length:rows},()=>Array.from({length:cols},(_,j)=>indexing==='xy'?x[j]:x[rows?0:0]));const gy=Array.from({length:rows},(_,i)=>Array.from({length:cols},(_,j)=>indexing==='xy'?y[i]:y[j]));if(indexing==='ij'){for(let i=0;i<rows;i++)for(let j=0;j<cols;j++)gx[i][j]=x[i];for(let i=0;i<rows;i++)for(let j=0;j<cols;j++)gy[i][j]=y[j];}else{for(let i=0;i<rows;i++)for(let j=0;j<cols;j++)gx[i][j]=x[j];}return [asarray(gx),asarray(gy)];}
-export function histogram(x,{bins=10,range=null,density=false}={}){const a=Array.from(asarray(x)).filter(Number.isFinite);if(!Number.isInteger(bins)||bins<1)throw new RangeError('bins must be a positive integer');let lo=range?.[0]??Math.min(...a),hi=range?.[1]??Math.max(...a);if(!a.length){lo=0;hi=1;}if(!(hi>lo)){lo-=0.5;hi+=0.5;}const edges=Array.from({length:bins+1},(_,i)=>lo+(hi-lo)*i/bins),counts=Array(bins).fill(0);for(const v of a)if(v>=lo&&v<=hi){const k=Math.min(bins-1,Math.floor((v-lo)/(hi-lo)*bins));counts[k]++;}if(density)for(let i=0;i<bins;i++)counts[i]/=(a.length*(edges[i+1]-edges[i])||1);return [asarray(counts),asarray(edges)];}
-export function bincount(x,{weights=null,minlength=0}={}){const ids=Array.from(asarray(x));if(ids.some(v=>!Number.isInteger(v)||v<0))throw new RangeError('bincount inputs must be non-negative integers');const n=Math.max(minlength,ids.length?Math.max(...ids)+1:0),out=new Float64Array(n);ids.forEach((v,i)=>out[v]+=weights?Number(weights[i]):1);return asarray(out);}
-export function gradient(x,spacing=1){const a=asarray(x);if(a.ndim!==1)throw new RangeError('gradient currently supports 1-D arrays');if(a.size<2)return asarray(Array(a.size).fill(NaN));const h=typeof spacing==='number'?null:Array.from(spacing),out=new Float64Array(a.size);for(let i=0;i<a.size;i++){if(i===0)out[i]=(a.get(1)-a.get(0))/((h?h[1]-h[0]:spacing));else if(i===a.size-1)out[i]=(a.get(i)-a.get(i-1))/(h?h[i]-h[i-1]:spacing);else out[i]=(a.get(i+1)-a.get(i-1))/(h?h[i+1]-h[i-1]:2*spacing);}return asarray(out);}
+export function meshgrid(x, y, { indexing = 'xy' } = {}) {
+  x = Array.from(asarray(x));
+  y = Array.from(asarray(y));
+  if (!['xy', 'ij'].includes(indexing)) throw new TypeError('indexing must be xy or ij');
+  const rows = indexing === 'xy' ? y.length : x.length;
+  const cols = indexing === 'xy' ? x.length : y.length;
+  const gx = Array.from({ length: rows }, () => new Array(cols));
+  const gy = Array.from({ length: rows }, () => new Array(cols));
+  for (let i = 0; i < rows; i++) {
+    for (let j = 0; j < cols; j++) {
+      if (indexing === 'ij') {
+        gx[i][j] = x[i];
+        gy[i][j] = y[j];
+      } else {
+        gx[i][j] = x[j];
+        gy[i][j] = y[i];
+      }
+    }
+  }
+  return [asarray(gx), asarray(gy)];
+}
 
-export const numpy=Object.freeze({NDArray,array,asarray,zeros,ones,full,arange,linspace,eye,add,subtract,multiply,divide,power,maximum,minimum,exp,log,sqrt,sin,cos,tan,abs,floor,ceil,round,negative,sum,mean,std,var:var_,min,max,dot,matmul,einsum,prod,cumsum,diff,clip,where,zerosLike,onesLike,isfinite,isnan,all,any,argmax,argmin,quantile,percentile,concatenate,stack,vstack,hstack,diag,trace,random,default_rng,encodeNPY,decodeNPY,sort,argsort,unique,convolve,moving_average,squeeze,expandDims,flatten,ravel,repeat,tile,flip,roll,nonzero,countNonzero,cumprod,median,isclose,allclose,arrayEqual,outer,inner,cross,nansum,nanmean,nanmin,nanmax,nanstd,nanquantile,nanmedian,meshgrid,histogram,bincount,gradient});
+/** Histogram with typed counts buffer (faster for large inputs). */
+export function histogram(x, { bins = 10, range = null, density = false } = {}) {
+  const src = asarray(x);
+  const a = [];
+  for (let i = 0; i < src.size; i++) {
+    const v = Number(src._valueAtFlat(i));
+    if (Number.isFinite(v)) a.push(v);
+  }
+  if (!Number.isInteger(bins) || bins < 1) throw new RangeError('bins must be a positive integer');
+  let lo = range?.[0], hi = range?.[1];
+  if (lo == null || hi == null) {
+    if (!a.length) { lo = 0; hi = 1; }
+    else {
+      lo = a[0]; hi = a[0];
+      for (let i = 1; i < a.length; i++) {
+        if (a[i] < lo) lo = a[i];
+        if (a[i] > hi) hi = a[i];
+      }
+    }
+  }
+  if (!(hi > lo)) { lo -= 0.5; hi += 0.5; }
+  const width = hi - lo;
+  const edges = new Float64Array(bins + 1);
+  for (let i = 0; i <= bins; i++) edges[i] = lo + (width * i) / bins;
+  const counts = new Float64Array(bins);
+  const inv = bins / width;
+  for (let i = 0; i < a.length; i++) {
+    const v = a[i];
+    if (v < lo || v > hi) continue;
+    let k = Math.floor((v - lo) * inv);
+    if (k >= bins) k = bins - 1;
+    if (k < 0) k = 0;
+    counts[k]++;
+  }
+  if (density) {
+    const n = a.length || 1;
+    for (let i = 0; i < bins; i++) counts[i] /= n * (edges[i + 1] - edges[i]);
+  }
+  return [asarray(Array.from(counts)), asarray(Array.from(edges))];
+}
+
+/** Integer bincount with typed accumulator. */
+export function bincount(x, { weights = null, minlength = 0 } = {}) {
+  const src = asarray(x);
+  const nIn = src.size;
+  let maxId = -1;
+  const ids = new Int32Array(nIn);
+  for (let i = 0; i < nIn; i++) {
+    const v = src._valueAtFlat(i);
+    if (!Number.isInteger(v) || v < 0) throw new RangeError('bincount inputs must be non-negative integers');
+    ids[i] = v;
+    if (v > maxId) maxId = v;
+  }
+  const n = Math.max(minlength, maxId + 1);
+  const out = new Float64Array(n);
+  if (weights) {
+    const w = asarray(weights);
+    for (let i = 0; i < nIn; i++) out[ids[i]] += Number(w._valueAtFlat(i));
+  } else {
+    for (let i = 0; i < nIn; i++) out[ids[i]]++;
+  }
+  return asarray(Array.from(out));
+}
+
+export function gradient(x, spacing = 1) {
+  const a = asarray(x);
+  if (a.ndim !== 1) throw new RangeError('gradient currently supports 1-D arrays');
+  if (a.size < 2) return asarray(Array(a.size).fill(NaN));
+  const h = typeof spacing === 'number' ? null : Array.from(spacing);
+  const out = new Float64Array(a.size);
+  for (let i = 0; i < a.size; i++) {
+    if (i === 0) out[i] = (a.get(1) - a.get(0)) / (h ? h[1] - h[0] : spacing);
+    else if (i === a.size - 1) out[i] = (a.get(i) - a.get(i - 1)) / (h ? h[i] - h[i - 1] : spacing);
+    else out[i] = (a.get(i + 1) - a.get(i - 1)) / (h ? h[i + 1] - h[i - 1] : 2 * spacing);
+  }
+  return asarray(out);
+}
+
+/** log-spaced values (NumPy logspace). */
+export function logspace(start, stop, num = 50, { endpoint = true, base = 10 } = {}) {
+  const n = Math.max(0, num | 0);
+  if (!n) return asarray([]);
+  const out = new Float64Array(n);
+  const step = endpoint && n > 1 ? (stop - start) / (n - 1) : (stop - start) / n;
+  for (let i = 0; i < n; i++) out[i] = base ** (start + step * i);
+  return asarray(Array.from(out));
+}
+
+/** Geometric sequence from start to stop. */
+export function geomspace(start, stop, num = 50, { endpoint = true } = {}) {
+  start = Number(start); stop = Number(stop);
+  if (start === 0 || stop === 0) throw new RangeError('geomspace endpoints must be nonzero');
+  const sign = Math.sign(start);
+  if (Math.sign(stop) !== sign) throw new RangeError('geomspace endpoints must share sign');
+  const logStart = Math.log(Math.abs(start));
+  const logStop = Math.log(Math.abs(stop));
+  const ls = logspace(logStart, logStop, num, { endpoint, base: Math.E });
+  const vals = ls.toArray().map((v) => sign * v);
+  return asarray(vals);
+}
+
+/** Ensure at least 1-D / 2-D shape. */
+export function atleast_1d(...arrays) {
+  const out = arrays.map((x) => {
+    const a = asarray(x);
+    return a.ndim === 0 ? a.reshape([1]) : a;
+  });
+  return out.length === 1 ? out[0] : out;
+}
+export function atleast_2d(...arrays) {
+  const out = arrays.map((x) => {
+    const a = asarray(x);
+    if (a.ndim === 0) return a.reshape([1, 1]);
+    if (a.ndim === 1) return a.reshape([1, a.size]);
+    return a;
+  });
+  return out.length === 1 ? out[0] : out;
+}
+
+/** Broadcast a 1-D array to a target shape (simple cases). */
+export function broadcast_to(x, shape) {
+  const a = asarray(x);
+  const target = Array.from(shape, Number);
+  if (target.some((d) => !Number.isInteger(d) || d < 0)) throw new RangeError('invalid shape');
+  // scalar / 1-element
+  if (a.size === 1) {
+    const val = a._valueAtFlat(0);
+    const total = target.reduce((p, d) => p * d, 1);
+    return asarray(Array.from({ length: total }, () => val)).reshape(target);
+  }
+  // 1-D length matches last dim
+  if (a.ndim === 1 && a.size === target[target.length - 1]) {
+    const rows = target.slice(0, -1).reduce((p, d) => p * d, 1) || 1;
+    const row = a.toArray().flat(Infinity);
+    const data = [];
+    for (let r = 0; r < rows; r++) data.push(...row);
+    return asarray(data).reshape(target);
+  }
+  throw new RangeError('broadcast_to: unsupported shape combination');
+}
+
+/** Trapezoidal integration (NumPy trapz / trapezoid alias). */
+export function trapz(y, x = null, dx = 1) {
+  const yy = Array.from(asarray(y).toArray().flat(Infinity), Number);
+  if (yy.length < 2) return 0;
+  if (x != null) {
+    const xx = Array.from(asarray(x).toArray().flat(Infinity), Number);
+    if (xx.length !== yy.length) throw new RangeError('x and y length mismatch');
+    let s = 0;
+    for (let i = 1; i < yy.length; i++) s += (yy[i] + yy[i - 1]) * (xx[i] - xx[i - 1]) * 0.5;
+    return s;
+  }
+  let s = 0;
+  for (let i = 1; i < yy.length; i++) s += (yy[i] + yy[i - 1]) * 0.5;
+  return s * dx;
+}
+export const trapezoid = trapz;
+
+/** nanpercentile — percentile ignoring NaNs. */
+export function nanpercentile(x, q) {
+  const a = Array.from(asarray(x).toArray().flat(Infinity), Number).filter(Number.isFinite).sort((u, v) => u - v);
+  if (!a.length) return NaN;
+  const qs = Array.isArray(q) ? q : [q];
+  const out = qs.map((qi) => {
+    const p = qi / 100;
+    if (p <= 0) return a[0];
+    if (p >= 1) return a[a.length - 1];
+    const pos = (a.length - 1) * p;
+    const lo = Math.floor(pos), hi = Math.ceil(pos);
+    if (lo === hi) return a[lo];
+    return a[lo] * (hi - pos) + a[hi] * (pos - lo);
+  });
+  return Array.isArray(q) ? asarray(out) : out[0];
+}
+
+export const numpy = Object.freeze({
+  NDArray, array, asarray, zeros, ones, full, arange, linspace, logspace, geomspace, eye,
+  add, subtract, multiply, divide, power, maximum, minimum, exp, log, sqrt, sin, cos, tan,
+  abs, floor, ceil, round, negative, sum, mean, std, var: var_, min, max, dot, matmul, einsum,
+  prod, cumsum, diff, clip, where, zerosLike, onesLike, isfinite, isnan, all, any, argmax, argmin,
+  quantile, percentile, nanpercentile, concatenate, stack, vstack, hstack, diag, trace, random,
+  default_rng, encodeNPY, decodeNPY, sort, argsort, unique, convolve, moving_average, squeeze,
+  expandDims, flatten, ravel, repeat, tile, flip, roll, nonzero, countNonzero, cumprod, median,
+  isclose, allclose, arrayEqual, outer, inner, cross, nansum, nanmean, nanmin, nanmax, nanstd,
+  nanquantile, nanmedian, meshgrid, histogram, bincount, gradient, atleast_1d, atleast_2d,
+  broadcast_to, trapz, trapezoid
+});
 export default numpy;
+

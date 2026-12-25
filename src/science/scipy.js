@@ -354,6 +354,41 @@ export const stats = Object.freeze({
     return q(0.75) - q(0.25);
   },
   /**
+   * Two-sample Kolmogorov–Smirnov statistic (asymptotic p-value approx).
+   */
+  ks_2samp(data1, data2) {
+    const a = finite(data1).sort((x, y) => x - y);
+    const b = finite(data2).sort((x, y) => x - y);
+    if (!a.length || !b.length) throw new RangeError('ks_2samp needs nonempty samples');
+    const n1 = a.length, n2 = b.length;
+    // Merge sorted values and track both ECDFs
+    const vals = [];
+    {
+      let i = 0, j = 0;
+      while (i < n1 || j < n2) {
+        if (j >= n2 || (i < n1 && a[i] <= b[j])) vals.push(a[i++]);
+        else vals.push(b[j++]);
+      }
+    }
+    let i = 0, j = 0, d = 0;
+    for (const v of vals) {
+      while (i < n1 && a[i] <= v) i++;
+      while (j < n2 && b[j] <= v) j++;
+      d = Math.max(d, Math.abs(i / n1 - j / n2));
+    }
+    // asymptotic p-value (Stephens)
+    const en = Math.sqrt((n1 * n2) / (n1 + n2));
+    const lam = (en + 0.12 + 0.11 / en) * d;
+    let p = 0;
+    for (let k = 1; k < 100; k++) {
+      const term = Math.exp(-2 * lam * lam * k * k);
+      p += (k % 2 ? 1 : -1) * term;
+      if (term < 1e-12) break;
+    }
+    p = Math.max(0, Math.min(1, 2 * p));
+    return { statistic: d, pvalue: p };
+  },
+  /**
    * Percentile bootstrap for a scalar statistic.
    * @param {number[]} data
    * @param {(sample:number[])=>number} statistic

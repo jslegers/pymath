@@ -60,6 +60,22 @@ export class Expr {
       return self._fn(rows[i-k], i-k);
     }, this._name);
   }
+  diff(n=1){
+    const self=this; const k=Math.max(1,n|0);
+    return new Expr((r,i,rows)=>{
+      if(!Array.isArray(rows)||i<k) return null;
+      return Number(self._fn(rows[i],i)) - Number(self._fn(rows[i-k], i-k));
+    }, this._name);
+  }
+  cumsum(){
+    const self=this;
+    return new Expr((r,i,rows)=>{
+      if(!Array.isArray(rows)) return Number(self._fn(r,i));
+      let s=0;
+      for(let j=0;j<=i;j++){const v=Number(self._fn(rows[j],j)); if(Number.isFinite(v)) s+=v;}
+      return s;
+    }, this._name);
+  }
   sum(){return aggregate(this,'sum');} mean(){return aggregate(this,'mean');}
   min(){return aggregate(this,'min');} max(){return aggregate(this,'max');} count(){return aggregate(this,'count');}
 }
