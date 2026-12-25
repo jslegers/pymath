@@ -94,3 +94,16 @@ export {
 export { crosstab } from "./science/dataframe.js";
 
 export { get_dummies, cut, qcut, crosstab } from "./science/dataframe.js";
+
+export {
+  accel,
+  acceleratedMatmul,
+  acceleratedDot,
+  acceleratedSum,
+  acceleratedHypot,
+  probeAccelerators,
+  matmulCpu,
+  isWebGPUAvailable,
+  clearWebGPUCache,
+} from "./science/accel/index.js";
+export * as wasm from "./wasm/backend.js";

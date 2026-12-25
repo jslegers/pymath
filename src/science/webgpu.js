@@ -1,11 +1,245 @@
 /** Optional WebGPU compute backend. Uses WGSL f32 kernels and never silently claims GPU execution. */
-export async function createWebGPUDevice({ powerPreference = 'high-performance' } = {}) {
+import { toF32, asContiguousF32, assertMatmulBuffers } from './accel/buffers.js';
+import { matmulCpu } from './performance.js';
+
+// WebGPU enums are not defined in Node without the GPU runtime — use numeric constants.
+const GPUShaderStage = globalThis.GPUShaderStage ?? { COMPUTE: 0x4 };
+const GPUBufferUsage = globalThis.GPUBufferUsage ?? {
+  MAP_READ: 0x0001, MAP_WRITE: 0x0002, COPY_SRC: 0x0004, COPY_DST: 0x0008,
+  INDEX: 0x0010, VERTEX: 0x0020, UNIFORM: 0x0040, STORAGE: 0x0080, INDIRECT: 0x0100, QUERY_RESOLVE: 0x0200
+};
+const GPUMapMode = globalThis.GPUMapMode ?? { READ: 0x0001, WRITE: 0x0002 };
+
+
+// ---- Device & pipeline cache (avoids re-requesting adapters / recompiling shaders) ----
+let _cachedDeviceBundle = null;
+const _pipelineCache = new Map(); // key -> { pipeline, bindGroupLayout, ... }
+
+export async function createWebGPUDevice({ powerPreference = 'high-performance', forceNew = false } = {}) {
+  if (!forceNew && _cachedDeviceBundle?.device) return _cachedDeviceBundle;
   if (!globalThis.navigator?.gpu) throw new Error('WebGPU is not available in this environment');
   const adapter = await navigator.gpu.requestAdapter({ powerPreference });
   if (!adapter) throw new Error('No compatible WebGPU adapter found');
   const device = await adapter.requestDevice();
-  return Object.freeze({ adapter, device, destroy: () => device.destroy() });
+  device.lost.then(() => {
+    if (_cachedDeviceBundle?.device === device) _cachedDeviceBundle = null;
+    _pipelineCache.clear();
+  });
+  _cachedDeviceBundle = Object.freeze({ adapter, device, destroy: () => { device.destroy(); _cachedDeviceBundle = null; _pipelineCache.clear(); } });
+  return _cachedDeviceBundle;
 }
+
+export function clearWebGPUCache() {
+  if (_cachedDeviceBundle?.device) {
+    try { _cachedDeviceBundle.device.destroy(); } catch { /* ignore */ }
+  }
+  _cachedDeviceBundle = null;
+  _pipelineCache.clear();
+}
+
+export function isWebGPUAvailable() {
+  return Boolean(globalThis.navigator?.gpu);
+}
+
+async function getPipeline(device, key, wgsl, layoutEntries) {
+  const cacheKey = key;
+  if (_pipelineCache.has(cacheKey)) return _pipelineCache.get(cacheKey);
+  const module = device.createShaderModule({ code: wgsl });
+  const bindGroupLayout = device.createBindGroupLayout({ entries: layoutEntries });
+  const pipeline = device.createComputePipeline({
+    layout: device.createPipelineLayout({ bindGroupLayouts: [bindGroupLayout] }),
+    compute: { module, entryPoint: 'main' },
+  });
+  const entry = { pipeline, bindGroupLayout, module };
+  _pipelineCache.set(cacheKey, entry);
+  return entry;
+}
+
+function storageBuffer(device, dataF32, usage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST) {
+  const buf = device.createBuffer({ size: Math.max(4, dataF32.byteLength), usage });
+  device.queue.writeBuffer(buf, 0, dataF32);
+  return buf;
+}
+
+function emptyStorage(device, bytes, usage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC) {
+  return device.createBuffer({ size: Math.max(4, bytes), usage });
+}
+
+async function readbackF32(device, src, bytes) {
+  const staging = device.createBuffer({ size: Math.max(4, bytes), usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+  const encoder = device.createCommandEncoder();
+  encoder.copyBufferToBuffer(src, 0, staging, 0, bytes);
+  device.queue.submit([encoder.finish()]);
+  await staging.mapAsync(GPUMapMode.READ);
+  const out = new Float32Array(staging.getMappedRange().slice(0));
+  staging.unmap();
+  staging.destroy();
+  return out;
+}
+
+const WGSL_AXPY = `
+@group(0) @binding(0) var<storage, read> X: array<f32>;
+@group(0) @binding(1) var<storage, read> Y: array<f32>;
+@group(0) @binding(2) var<storage, read_write> Out: array<f32>;
+@group(0) @binding(3) var<uniform> alpha: f32;
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let i = gid.x;
+  if (i >= arrayLength(&Out)) { return; }
+  Out[i] = alpha * X[i] + Y[i];
+}`;
+
+const WGSL_ADD = `
+@group(0) @binding(0) var<storage, read> X: array<f32>;
+@group(0) @binding(1) var<storage, read> Y: array<f32>;
+@group(0) @binding(2) var<storage, read_write> Out: array<f32>;
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let i = gid.x;
+  if (i >= arrayLength(&Out)) { return; }
+  Out[i] = X[i] + Y[i];
+}`;
+
+const WGSL_MUL = `
+@group(0) @binding(0) var<storage, read> X: array<f32>;
+@group(0) @binding(1) var<storage, read> Y: array<f32>;
+@group(0) @binding(2) var<storage, read_write> Out: array<f32>;
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let i = gid.x;
+  if (i >= arrayLength(&Out)) { return; }
+  Out[i] = X[i] * Y[i];
+}`;
+
+const layout2in1out = [
+  { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
+  { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
+  { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
+];
+const layout2in1outAlpha = [
+  ...layout2in1out,
+  { binding: 3, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
+];
+
+/** Element-wise alpha*x + y on GPU (f32). Falls back to CPU Float64 if WebGPU unavailable when fallback:true. */
+export async function webgpuAxpy(alpha, x, y, { device: supplied = null, fallback = true } = {}) {
+  try {
+    const owned = supplied ? null : await createWebGPUDevice();
+    const device = supplied ?? owned.device;
+    const X = asContiguousF32(x), Y = asContiguousF32(y);
+    const n = Math.min(X.length, Y.length);
+    const outBytes = n * 4;
+    const xBuf = storageBuffer(device, X);
+    const yBuf = storageBuffer(device, Y);
+    const oBuf = emptyStorage(device, outBytes, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC);
+    const aBuf = device.createBuffer({ size: 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    device.queue.writeBuffer(aBuf, 0, new Float32Array([alpha]));
+    const { pipeline, bindGroupLayout } = await getPipeline(device, 'axpy', WGSL_AXPY, layout2in1outAlpha);
+    const bind = device.createBindGroup({
+      layout: bindGroupLayout,
+      entries: [
+        { binding: 0, resource: { buffer: xBuf } },
+        { binding: 1, resource: { buffer: yBuf } },
+        { binding: 2, resource: { buffer: oBuf } },
+        { binding: 3, resource: { buffer: aBuf } },
+      ],
+    });
+    const enc = device.createCommandEncoder();
+    const pass = enc.beginComputePass();
+    pass.setPipeline(pipeline);
+    pass.setBindGroup(0, bind);
+    pass.dispatchWorkgroups(Math.ceil(n / 256));
+    pass.end();
+    device.queue.submit([enc.finish()]);
+    const out = await readbackF32(device, oBuf, outBytes);
+    xBuf.destroy(); yBuf.destroy(); oBuf.destroy(); aBuf.destroy();
+    return out;
+  } catch (e) {
+    if (!fallback) throw e;
+    const X = Float64Array.from(x), Y = Float64Array.from(y);
+    const n = Math.min(X.length, Y.length);
+    const out = new Float64Array(n);
+    for (let i = 0; i < n; i++) out[i] = alpha * X[i] + Y[i];
+    return out;
+  }
+}
+
+export async function webgpuAdd(x, y, { device: supplied = null, fallback = true } = {}) {
+  try {
+    const owned = supplied ? null : await createWebGPUDevice();
+    const device = supplied ?? owned.device;
+    const X = asContiguousF32(x), Y = asContiguousF32(y);
+    const n = Math.min(X.length, Y.length);
+    const xBuf = storageBuffer(device, X);
+    const yBuf = storageBuffer(device, Y);
+    const oBuf = emptyStorage(device, n * 4, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC);
+    const { pipeline, bindGroupLayout } = await getPipeline(device, 'add', WGSL_ADD, layout2in1out);
+    const bind = device.createBindGroup({
+      layout: bindGroupLayout,
+      entries: [
+        { binding: 0, resource: { buffer: xBuf } },
+        { binding: 1, resource: { buffer: yBuf } },
+        { binding: 2, resource: { buffer: oBuf } },
+      ],
+    });
+    const enc = device.createCommandEncoder();
+    const pass = enc.beginComputePass();
+    pass.setPipeline(pipeline);
+    pass.setBindGroup(0, bind);
+    pass.dispatchWorkgroups(Math.ceil(n / 256));
+    pass.end();
+    device.queue.submit([enc.finish()]);
+    const out = await readbackF32(device, oBuf, n * 4);
+    xBuf.destroy(); yBuf.destroy(); oBuf.destroy();
+    return out;
+  } catch (e) {
+    if (!fallback) throw e;
+    const X = Float64Array.from(x), Y = Float64Array.from(y);
+    const n = Math.min(X.length, Y.length);
+    const out = new Float64Array(n);
+    for (let i = 0; i < n; i++) out[i] = X[i] + Y[i];
+    return out;
+  }
+}
+
+export async function webgpuMul(x, y, { device: supplied = null, fallback = true } = {}) {
+  try {
+    const owned = supplied ? null : await createWebGPUDevice();
+    const device = supplied ?? owned.device;
+    const X = asContiguousF32(x), Y = asContiguousF32(y);
+    const n = Math.min(X.length, Y.length);
+    const xBuf = storageBuffer(device, X);
+    const yBuf = storageBuffer(device, Y);
+    const oBuf = emptyStorage(device, n * 4, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC);
+    const { pipeline, bindGroupLayout } = await getPipeline(device, 'mul', WGSL_MUL, layout2in1out);
+    const bind = device.createBindGroup({
+      layout: bindGroupLayout,
+      entries: [
+        { binding: 0, resource: { buffer: xBuf } },
+        { binding: 1, resource: { buffer: yBuf } },
+        { binding: 2, resource: { buffer: oBuf } },
+      ],
+    });
+    const enc = device.createCommandEncoder();
+    const pass = enc.beginComputePass();
+    pass.setPipeline(pipeline);
+    pass.setBindGroup(0, bind);
+    pass.dispatchWorkgroups(Math.ceil(n / 256));
+    pass.end();
+    device.queue.submit([enc.finish()]);
+    const out = await readbackF32(device, oBuf, n * 4);
+    xBuf.destroy(); yBuf.destroy(); oBuf.destroy();
+    return out;
+  } catch (e) {
+    if (!fallback) throw e;
+    const X = Float64Array.from(x), Y = Float64Array.from(y);
+    const n = Math.min(X.length, Y.length);
+    const out = new Float64Array(n);
+    for (let i = 0; i < n; i++) out[i] = X[i] * Y[i];
+    return out;
+  }
+}
+
 
 const WGSL = `
 struct Params { m:u32, k:u32, n:u32, _pad:u32 };
@@ -31,9 +265,8 @@ fn main(@builtin(global_invocation_id) gid:vec3<u32>, @builtin(local_invocation_
 }`
 
 export async function webgpuMatmul(a, b, m, k, n, { device: suppliedDevice = null, tileSize = 16 } = {}) {
-  for (const [name, value] of Object.entries({ m, k, n })) if (!Number.isInteger(value) || value < 0) throw new RangeError(`${name} must be a non-negative integer`);
+  assertMatmulBuffers(a, b, m, k, n);
   if (![8, 16].includes(tileSize)) throw new RangeError('tileSize must be 8 or 16');
-  if (a.length !== m*k || b.length !== k*n) throw new RangeError('matrix dimensions do not match buffers');
   const owned = suppliedDevice ? null : await createWebGPUDevice();
   const device = suppliedDevice ?? owned.device;
   const usage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST;

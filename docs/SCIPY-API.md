@@ -42,3 +42,22 @@ Re-exports `fft`, `ifft`, `rfft`, `irfft`, `fftfreq` from the core FFT module.
 
 ## Limits
 No full continuous/discrete distribution objects, sparse matrices, ODE solvers (`solve_ivp`), or LAPACK-quality eigensolvers. Hypothesis-test p-values often use normal/chi-square approximations.
+
+
+## Recent additions (v39)
+
+**stats:** `wilcoxon`, `kruskal`, `theilslopes`
+
+**optimize:** `root_scalar`, `nnls`
+
+**integrate:** `dblquad`
+
+**interpolate:** `CubicSpline`
+
+**signal:** `hilbert`, `windows.tukey`
+
+**special:** `zeta`
+
+**spatial.distance:** `jaccard`
+
+**linalg:** `svd`, `null_space` (via ndarray backend)

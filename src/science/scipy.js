@@ -7,7 +7,7 @@
  *
  * These are focused, dependency-free implementations — not full SciPy parity.
  */
-import { asarray } from './ndarray.js';
+import { asarray, linalg as ndLinalg } from './ndarray.js';
 import { linalg as npLinalg } from './advanced.js';
 import * as fftMod from './fft.js';
 
@@ -614,6 +614,82 @@ export const stats = Object.freeze({
   },
 
   /** Central moment of order n. */
+  
+  wilcoxon(x, y = null, { alternative = "two-sided" } = {}) {
+    let d;
+    if (y == null) d = finite(x);
+    else {
+      const a = toNumArr(x), b = toNumArr(y);
+      d = a.map((v, i) => v - b[i]).filter((v) => v !== 0 && Number.isFinite(v));
+    }
+    if (!d.length) return { statistic: 0, pvalue: 1 };
+    const abs = d.map((v) => Math.abs(v));
+    const order = abs.map((v, i) => [v, i]).sort((a, b) => a[0] - b[0]);
+    const ranks = Array(d.length);
+    for (let i = 0; i < order.length; ) {
+      let j = i;
+      while (j < order.length && order[j][0] === order[i][0]) j++;
+      const avg = (i + j + 1) / 2; // 1-based avg rank
+      for (let k = i; k < j; k++) ranks[order[k][1]] = avg;
+      i = j;
+    }
+    let wPos = 0, wNeg = 0;
+    for (let i = 0; i < d.length; i++) {
+      if (d[i] > 0) wPos += ranks[i];
+      else wNeg += ranks[i];
+    }
+    const W = Math.min(wPos, wNeg);
+    const n = d.length;
+    const mean = n * (n + 1) / 4;
+    const se = Math.sqrt(n * (n + 1) * (2 * n + 1) / 24);
+    const z = se ? (W - mean) / se : 0;
+    let p = 2 * (1 - normalCDF(Math.abs(z)));
+    if (alternative === "greater") p = 1 - normalCDF(z);
+    if (alternative === "less") p = normalCDF(z);
+    return { statistic: W, pvalue: Math.min(1, Math.max(0, p)) };
+  },
+  kruskal(...samples) {
+    const groups = samples.map(finite);
+    const all = [];
+    groups.forEach((g, gi) => g.forEach((v) => all.push({ v, gi })));
+    all.sort((a, b) => a.v - b.v);
+    const ranks = Array(all.length);
+    for (let i = 0; i < all.length; ) {
+      let j = i;
+      while (j < all.length && all[j].v === all[i].v) j++;
+      const avg = (i + j + 1) / 2;
+      for (let k = i; k < j; k++) ranks[k] = avg;
+      i = j;
+    }
+    const rankSum = groups.map(() => 0);
+    const counts = groups.map((g) => g.length);
+    all.forEach((item, i) => { rankSum[item.gi] += ranks[i]; });
+    const N = all.length;
+    let H = 0;
+    for (let i = 0; i < groups.length; i++) {
+      H += rankSum[i] * rankSum[i] / counts[i];
+    }
+    H = (12 / (N * (N + 1))) * H - 3 * (N + 1);
+    const df = groups.length - 1;
+    const z = df ? ((H / df) ** (1 / 3) - (1 - 2 / (9 * df))) / Math.sqrt(2 / (9 * df)) : 0;
+    const p = 1 - normalCDF(z);
+    return { statistic: H, pvalue: Math.min(1, Math.max(0, p)) };
+  },
+  theilslopes(y, x = null) {
+    const yy = toNumArr(y);
+    const xx = x == null ? yy.map((_, i) => i) : toNumArr(x);
+    const slopes = [];
+    for (let i = 0; i < xx.length; i++)
+      for (let j = i + 1; j < xx.length; j++)
+        if (xx[j] !== xx[i]) slopes.push((yy[j] - yy[i]) / (xx[j] - xx[i]));
+    slopes.sort((a, b) => a - b);
+    const mid = slopes.length >> 1;
+    const slope = slopes.length % 2 ? slopes[mid] : 0.5 * (slopes[mid - 1] + slopes[mid]);
+    const intercepts = yy.map((yi, i) => yi - slope * xx[i]).sort((a, b) => a - b);
+    const im = intercepts.length >> 1;
+    const intercept = intercepts.length % 2 ? intercepts[im] : 0.5 * (intercepts[im - 1] + intercepts[im]);
+    return { slope, intercept, low_slope: slopes[Math.floor(slopes.length * 0.025)] ?? slope, high_slope: slopes[Math.floor(slopes.length * 0.975)] ?? slope };
+  },
   moment(a, moment = 1) {
     const x = finite(a);
     if (!x.length) return NaN;
@@ -781,6 +857,14 @@ export const linalg = Object.freeze({
     throw new Error('eigvals requires advanced linalg backend');
   },
 
+  svd(a, full_matrices = false) {
+    if (ndLinalg?.svd) return ndLinalg.svd(a, full_matrices);
+    throw new Error("svd requires ndarray linalg backend");
+  },
+  null_space(a, rcond = null) {
+    if (ndLinalg?.null_space) return ndLinalg.null_space(a, rcond);
+    throw new Error("null_space requires ndarray linalg backend");
+  },
   pinv(a, rcond = 1e-15) {
     const A = Array.isArray(a[0]) ? a.map(toNumArr) : (() => { throw new TypeError("pinv expects 2-D"); })();
     const m = A.length, n = A[0].length;
@@ -946,6 +1030,15 @@ export const integrate = Object.freeze({
     return value;
   },
 
+  dblquad(func, a, b, gfun, hfun, { epsabs = 1.49e-8 } = {}) {
+    const outer = (x) => {
+      const ya = typeof gfun === "function" ? gfun(x) : gfun;
+      const yb = typeof hfun === "function" ? hfun(x) : hfun;
+      return this.quad((y) => func(y, x), ya, yb);
+    };
+    const val = this.quad(outer, a, b);
+    return [typeof val === "object" ? val.value ?? val : val, null];
+  },
   fixed_quad(func, a, b, n = 5) {
     // Gauss-Legendre n=5 nodes
     const nodes = [
@@ -1070,6 +1163,28 @@ export const optimize = Object.freeze({
     }
     return { x, success: false, nit: maxIter };
   },
+  root_scalar(f, { bracket = null, x0 = 0, x1 = 1 } = {}) {
+    if (bracket) return { root: this.brentq(f, bracket[0], bracket[1]) };
+    return { root: this.brentq(f, x0, x1) };
+  },
+  nnls(A, b) {
+    // Active-set-ish non-negative least squares via projected gradient (small)
+    const rows = A.map(toNumArr);
+    const m = rows.length, n = rows[0].length;
+    const bb = toNumArr(b);
+    let x = Array(n).fill(0);
+    for (let iter = 0; iter < 200; iter++) {
+      const resid = bb.map((bi, i) => {
+        let s = 0; for (let j = 0; j < n; j++) s += rows[i][j] * x[j];
+        return bi - s;
+      });
+      const grad = Array(n).fill(0);
+      for (let j = 0; j < n; j++) for (let i = 0; i < m; i++) grad[j] += rows[i][j] * resid[i];
+      let step = 1e-3;
+      for (let j = 0; j < n; j++) x[j] = Math.max(0, x[j] + step * grad[j]);
+    }
+    return { x, residual: null };
+  },
   curve_fit(f, xdata, ydata, p0, { maxIter = 100, tol = 1e-8 } = {}) {
     let p = toNumArr(p0);
     const x = toNumArr(xdata), y = toNumArr(ydata);
@@ -1134,6 +1249,55 @@ export const optimize = Object.freeze({
 
 // ---- interpolate ----
 export const interpolate = Object.freeze({
+  CubicSpline(x, y, { bc_type = "natural" } = {}) {
+    const xx = toNumArr(x), yy = toNumArr(y);
+    const n = xx.length;
+    if (n < 2) throw new RangeError("CubicSpline needs >= 2 points");
+    // sort by x
+    const order = xx.map((v, i) => [v, i]).sort((a, b) => a[0] - b[0]);
+    const xs = order.map((o) => o[0]);
+    const ys = order.map((o) => yy[o[1]]);
+    const h = [];
+    for (let i = 0; i < n - 1; i++) h.push(xs[i + 1] - xs[i]);
+    // natural spline second derivatives
+    const A = Array.from({ length: n }, () => Array(n).fill(0));
+    const rhs = Array(n).fill(0);
+    A[0][0] = 1; A[n - 1][n - 1] = 1;
+    for (let i = 1; i < n - 1; i++) {
+      A[i][i - 1] = h[i - 1];
+      A[i][i] = 2 * (h[i - 1] + h[i]);
+      A[i][i + 1] = h[i];
+      rhs[i] = 6 * ((ys[i + 1] - ys[i]) / h[i] - (ys[i] - ys[i - 1]) / h[i - 1]);
+    }
+    // solve tridiagonal
+    const m = rhs.slice();
+    const B = A.map((r) => r.slice());
+    for (let i = 1; i < n; i++) {
+      const w = B[i][i - 1] / (B[i - 1][i - 1] || 1);
+      B[i][i] -= w * B[i - 1][i];
+      m[i] -= w * m[i - 1];
+    }
+    const M = Array(n).fill(0);
+    M[n - 1] = m[n - 1] / (B[n - 1][n - 1] || 1);
+    for (let i = n - 2; i >= 0; i--) M[i] = (m[i] - B[i][i + 1] * M[i + 1]) / (B[i][i] || 1);
+    const spline = (xval) => {
+      let i = 0;
+      if (xval <= xs[0]) i = 0;
+      else if (xval >= xs[n - 1]) i = n - 2;
+      else {
+        while (i < n - 2 && xs[i + 1] < xval) i++;
+      }
+      const hi = h[i];
+      const t = xval - xs[i];
+      const a = ys[i];
+      const b = (ys[i + 1] - ys[i]) / hi - (2 * M[i] + M[i + 1]) * hi / 6;
+      const c = M[i] / 2;
+      const d = (M[i + 1] - M[i]) / (6 * hi);
+      return a + b * t + c * t * t + d * t * t * t;
+    };
+    spline.x = xs; spline.y = ys;
+    return spline;
+  },
   interp1d(x, y, { kind = 'linear', fillValue = NaN, bounds_error = false } = {}) {
     if (x.length !== y.length || x.length < 2) throw new RangeError('interp1d requires equal arrays with at least two points');
     const pairs = Array.from(x, (v, i) => [Number(v), Number(y[i])]).sort((a, b) => a[0] - b[0]);
@@ -1191,6 +1355,17 @@ export const signal = Object.freeze({
       });
     },
     boxcar(M) { return Array.from({ length: M | 0 }, () => 1); },
+    tukey(M, alpha = 0.5) {
+      const n = M | 0;
+      const a = Math.min(1, Math.max(0, alpha));
+      return Array.from({ length: n }, (_, i) => {
+        if (n === 1) return 1;
+        const x = i / (n - 1);
+        if (x < a / 2) return 0.5 * (1 + Math.cos(Math.PI * (2 * x / a - 1)));
+        if (x > 1 - a / 2) return 0.5 * (1 + Math.cos(Math.PI * (2 * x / a - 2 / a + 1)));
+        return 1;
+      });
+    },
   }),
   
   convolve(a, v, { mode = 'full' } = {}) {
@@ -1312,6 +1487,36 @@ export const signal = Object.freeze({
     return { f, Pxx: Array.from(acc) };
   },
 
+  hilbert(x) {
+    // Analytic signal via DFT zeroing negative freqs
+    const y = toNumArr(x);
+    const n = y.length;
+    // DFT
+    const re = Array(n).fill(0), im = Array(n).fill(0);
+    for (let k = 0; k < n; k++) for (let t = 0; t < n; t++) {
+      const ang = -2 * Math.PI * k * t / n;
+      re[k] += y[t] * Math.cos(ang);
+      im[k] += y[t] * Math.sin(ang);
+    }
+    // double positive, zero negative
+    for (let k = 0; k < n; k++) {
+      if (k === 0 || (n % 2 === 0 && k === n / 2)) continue;
+      if (k < n / 2) { re[k] *= 2; im[k] *= 2; }
+      else { re[k] = 0; im[k] = 0; }
+    }
+    // inverse DFT real part is original, imag is Hilbert
+    const out = Array(n);
+    for (let t = 0; t < n; t++) {
+      let r = 0, ii = 0;
+      for (let k = 0; k < n; k++) {
+        const ang = 2 * Math.PI * k * t / n;
+        r += re[k] * Math.cos(ang) - im[k] * Math.sin(ang);
+        ii += re[k] * Math.sin(ang) + im[k] * Math.cos(ang);
+      }
+      out[t] = ii / n;
+    }
+    return out;
+  },
   find_peaks(x, { height = null, distance = 1, prominence = null } = {}) {
     const y = toNumArr(x);
     const peaks = [];
@@ -1415,6 +1620,15 @@ export const spatial = Object.freeze({
       for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) d++;
       return a.length ? d / a.length : 0;
     },
+    jaccard(u, v) {
+      const a = toNumArr(u), b = toNumArr(v);
+      let inter = 0, uni = 0;
+      for (let i = 0; i < a.length; i++) {
+        const x = a[i] ? 1 : 0, y = b[i] ? 1 : 0;
+        inter += x & y; uni += x | y;
+      }
+      return uni ? 1 - inter / uni : 0;
+    },
     minkowski(u, v, p = 2) {
       const a = toNumArr(u), b = toNumArr(v);
       let s = 0;
@@ -1503,6 +1717,17 @@ export const special = Object.freeze({
     const f = (v) => Math.log(v / (1 - v));
     if (typeof p === "number") return f(p);
     return toNumArr(p).map(f);
+  },
+  zeta(s) {
+    const z = Number(s);
+    if (z === 1) return Infinity;
+    // Bernoulli for even integers small, else series
+    if (z > 1) {
+      let sum = 0;
+      for (let n = 1; n < 200; n++) sum += n ** (-z);
+      return sum;
+    }
+    return NaN;
   },
   softmax(x) {
     const a = toNumArr(x);

@@ -1526,6 +1526,77 @@ export const linalg = Object.freeze({
     if (B.ndim === 1) return asarray(M.map((r) => r[n]));
     return asarray(M.map((r) => r.slice(n)));
   },
+  svd(a, full_matrices = false) {
+    // Thin SVD via AtA eigensystem (small matrices only)
+    const A = asarray(a);
+    if (A.ndim !== 2) throw new RangeError("svd expects 2-D");
+    const m = A.shape[0], n = A.shape[1];
+    const mat = A.toArray().map((r) => r.map(Number));
+    // Compute AtA
+    const AtA = Array.from({ length: n }, () => Array(n).fill(0));
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+      let s = 0; for (let k = 0; k < m; k++) s += mat[k][i] * mat[k][j];
+      AtA[i][j] = s;
+    }
+    // power-iteration style for dominant singular values (simplified diagonal of R from QR-ish)
+    // Use Jacobi-like 2x2 sweeps for small n
+    let V = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => (i === j ? 1 : 0)));
+    let B = AtA.map((r) => r.slice());
+    for (let iter = 0; iter < 40 * n; iter++) {
+      for (let p = 0; p < n - 1; p++) for (let q = p + 1; q < n; q++) {
+        const app = B[p][p], aqq = B[q][q], apq = B[p][q];
+        if (Math.abs(apq) < 1e-15) continue;
+        const tau = (aqq - app) / (2 * apq);
+        const t = Math.sign(tau) / (Math.abs(tau) + Math.sqrt(1 + tau * tau));
+        const c = 1 / Math.sqrt(1 + t * t), s = t * c;
+        for (let k = 0; k < n; k++) {
+          const bpk = B[p][k], bqk = B[q][k];
+          B[p][k] = c * bpk - s * bqk;
+          B[q][k] = s * bpk + c * bqk;
+        }
+        for (let k = 0; k < n; k++) {
+          const bkp = B[k][p], bkq = B[k][q];
+          B[k][p] = c * bkp - s * bkq;
+          B[k][q] = s * bkp + c * bkq;
+        }
+        for (let k = 0; k < n; k++) {
+          const vkp = V[k][p], vkq = V[k][q];
+          V[k][p] = c * vkp - s * vkq;
+          V[k][q] = s * vkp + c * vkq;
+        }
+      }
+    }
+    const eig = B.map((r, i) => Math.max(0, r[i]));
+    const order = eig.map((v, i) => [v, i]).sort((a, b) => b[0] - a[0]);
+    const S = order.map(([v]) => Math.sqrt(v));
+    const Vsorted = order.map(([, i]) => V.map((row) => row[i]));
+    // U = A V S^+
+    const Ucols = [];
+    for (let j = 0; j < n; j++) {
+      if (S[j] < 1e-14) { Ucols.push(Array(m).fill(0)); continue; }
+      const vj = Vsorted[j];
+      const col = Array(m).fill(0);
+      for (let i = 0; i < m; i++) {
+        let s = 0; for (let k = 0; k < n; k++) s += mat[i][k] * vj[k];
+        col[i] = s / S[j];
+      }
+      Ucols.push(col);
+    }
+    const U = Array.from({ length: m }, (_, i) => Ucols.map((c) => c[i]));
+    const Vt = Vsorted.map((col) => col); // already rows as columns transposed-ish
+    // Vsorted[j] is eigenvector j as array of length n — Vt should be n x n with rows = V^T
+    const VT = Array.from({ length: n }, (_, j) => Array.from({ length: n }, (_, i) => Vsorted[j][i]));
+    return [asarray(U), asarray(S), asarray(VT)];
+  },
+  null_space(a, rcond = null) {
+    const [, S, Vt] = this.svd(a);
+    const s = S.toArray();
+    const eps = rcond == null ? 1e-12 * Math.max(...s, 1) : rcond;
+    const vt = Vt.toArray();
+    const nulls = [];
+    for (let i = 0; i < s.length; i++) if (s[i] <= eps) nulls.push(vt[i]);
+    return nulls.length ? asarray(nulls) : asarray([]);
+  },
   matrix_power(a, n) {
     let nInt = n | 0;
     let base = asarray(a);
@@ -1541,6 +1612,248 @@ export const linalg = Object.freeze({
     return result;
   },
 });
+
+
+// ---- NumPy completeness pass v39 ----
+export function ediff1d(ary, to_end = null, to_begin = null) {
+  const a = Array.from(asarray(ary).toArray().flat(Infinity), Number);
+  const d = [];
+  for (let i = 1; i < a.length; i++) d.push(a[i] - a[i - 1]);
+  if (to_begin != null) d.unshift(...(Array.isArray(to_begin) ? to_begin : [to_begin]));
+  if (to_end != null) d.push(...(Array.isArray(to_end) ? to_end : [to_end]));
+  return asarray(d);
+}
+
+export function flatnonzero(a) {
+  const x = asarray(a);
+  const out = [];
+  for (let i = 0; i < x.size; i++) {
+    const v = x._valueAtFlat(i);
+    if (v) out.push(i);
+  }
+  return asarray(out);
+}
+
+export function trim_zeros(filt, trim = "fb") {
+  const a = Array.from(asarray(filt).toArray().flat(Infinity));
+  let start = 0, end = a.length;
+  if (trim.includes("f")) while (start < end && !a[start]) start++;
+  if (trim.includes("b")) while (end > start && !a[end - 1]) end--;
+  return asarray(a.slice(start, end));
+}
+
+export function unravel_index(indices, shape) {
+  const sh = Array.isArray(shape) ? shape : [shape];
+  const idx = Array.isArray(indices) ? indices : [indices];
+  const ndim = sh.length;
+  const coords = Array.from({ length: ndim }, () => []);
+  for (const flat of idx) {
+    let r = flat;
+    for (let d = ndim - 1; d >= 0; d--) {
+      const s = sh[d];
+      coords[d].push(((r % s) + s) % s);
+      r = Math.floor(r / s);
+    }
+  }
+  return coords.map((c) => asarray(c));
+}
+
+export function ravel_multi_index(multi_index, shape) {
+  const sh = Array.isArray(shape) ? shape : [shape];
+  const coords = multi_index.map((c) => Array.from(asarray(c).toArray().flat(Infinity)));
+  const n = coords[0].length;
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    let flat = 0;
+    for (let d = 0; d < sh.length; d++) flat = flat * sh[d] + coords[d][i];
+    out.push(flat);
+  }
+  return asarray(out);
+}
+
+export function vdot(a, b) {
+  const x = Array.from(asarray(a).toArray().flat(Infinity), Number);
+  const y = Array.from(asarray(b).toArray().flat(Infinity), Number);
+  let s = 0;
+  for (let i = 0; i < Math.min(x.length, y.length); i++) s += x[i] * y[i];
+  return s;
+}
+
+export function kron(a, b) {
+  const A = asarray(a), B = asarray(b);
+  const a2 = A.ndim === 1 ? A.reshape([A.size, 1]) : A;
+  const b2 = B.ndim === 1 ? B.reshape([1, B.size]) : B;
+  // only 2d path
+  const AA = a2.ndim === 1 ? [[...a2.toArray()]] : a2.toArray();
+  const BB = b2.ndim === 1 ? [b2.toArray()] : b2.toArray();
+  const rows = [];
+  for (const rowA of AA) {
+    for (const rowB of BB) {
+      const row = [];
+      for (const va of rowA) for (const vb of rowB) row.push(Number(va) * Number(vb));
+      rows.push(row);
+    }
+    // for 2d kron: each element of A scales whole B
+  }
+  // Proper kron for 2d:
+  const Ar = asarray(a).ndim === 1 ? asarray(a).reshape([1, asarray(a).size]).toArray() : asarray(a).toArray();
+  const Br = asarray(b).ndim === 1 ? asarray(b).reshape([asarray(b).size, 1]).toArray() : asarray(b).toArray();
+  // fix: standard kron
+  const ma = Ar.length, na = Ar[0].length, mb = Br.length, nb = Br[0].length;
+  const out = Array.from({ length: ma * mb }, () => Array(na * nb).fill(0));
+  for (let i = 0; i < ma; i++)
+    for (let j = 0; j < na; j++)
+      for (let k = 0; k < mb; k++)
+        for (let l = 0; l < nb; l++)
+          out[i * mb + k][j * nb + l] = Number(Ar[i][j]) * Number(Br[k][l]);
+  return asarray(out);
+}
+
+export function tensordot(a, b, axes = 2) {
+  // axes as int: sum over last N axes of a and first N of b
+  const A = asarray(a), B = asarray(b);
+  if (typeof axes === "number") {
+    const n = axes;
+    // flatten last n of A and first n of B
+    const aFlat = A.toArray().flat(Infinity).map(Number);
+    const bFlat = B.toArray().flat(Infinity).map(Number);
+    // if both 1d-ish after flatten equal length for n=1 vector dot
+    if (A.ndim === 1 && B.ndim === 1) return vdot(A, B);
+    // matrix path n=1: matmul
+    if (A.ndim === 2 && B.ndim === 2 && n === 1) return matmul(A, B);
+    // fallback scalar contraction of trailing
+    const k = A.shape[A.shape.length - 1];
+    if (B.shape[0] !== k) throw new RangeError("tensordot shape mismatch");
+    // treat as (M,K) x (K,N)
+    const M = A.size / k, N = B.size / k;
+    const AA = aFlat, BB = bFlat;
+    const out = [];
+    for (let i = 0; i < M; i++) {
+      for (let j = 0; j < N; j++) {
+        let s = 0;
+        for (let t = 0; t < k; t++) s += AA[i * k + t] * BB[t * N + j];
+        out.push(s);
+      }
+    }
+    return asarray(out.length === 1 ? out[0] : out);
+  }
+  throw new TypeError("tensordot: only integer axes supported");
+}
+
+export function angle(z, deg = false) {
+  const a = asarray(z);
+  const out = new Float64Array(a.size);
+  for (let i = 0; i < a.size; i++) {
+    const v = a._valueAtFlat(i);
+    const re = typeof v === "object" && v && "re" in v ? v.re : Number(v);
+    const im = typeof v === "object" && v && "im" in v ? v.im : 0;
+    let ang = Math.atan2(im, re);
+    if (deg) ang *= 180 / Math.PI;
+    out[i] = ang;
+  }
+  return asarray(Array.from(out)).reshape(a.shape);
+}
+
+export function real(z) {
+  const a = asarray(z);
+  const out = new Float64Array(a.size);
+  for (let i = 0; i < a.size; i++) {
+    const v = a._valueAtFlat(i);
+    out[i] = typeof v === "object" && v && "re" in v ? v.re : Number(v);
+  }
+  return asarray(Array.from(out)).reshape(a.shape);
+}
+
+export function imag(z) {
+  const a = asarray(z);
+  const out = new Float64Array(a.size);
+  for (let i = 0; i < a.size; i++) {
+    const v = a._valueAtFlat(i);
+    out[i] = typeof v === "object" && v && "im" in v ? v.im : 0;
+  }
+  return asarray(Array.from(out)).reshape(a.shape);
+}
+
+export function conj(z) {
+  const a = asarray(z);
+  const out = [];
+  for (let i = 0; i < a.size; i++) {
+    const v = a._valueAtFlat(i);
+    if (typeof v === "object" && v && "re" in v) out.push({ re: v.re, im: -v.im });
+    else out.push(Number(v));
+  }
+  return asarray(out).reshape(a.shape);
+}
+
+export function fromfunction(fn, shape, dtype = "float64") {
+  const sh = Array.isArray(shape) ? shape : [shape];
+  if (sh.length === 1) {
+    return asarray(Array.from({ length: sh[0] }, (_, i) => fn(i)), dtype);
+  }
+  if (sh.length === 2) {
+    const out = [];
+    for (let i = 0; i < sh[0]; i++) {
+      const row = [];
+      for (let j = 0; j < sh[1]; j++) row.push(fn(i, j));
+      out.push(row);
+    }
+    return asarray(out, dtype);
+  }
+  throw new RangeError("fromfunction supports 1-D or 2-D shape");
+}
+
+export function diagflat(v, k = 0) {
+  const a = Array.from(asarray(v).toArray().flat(Infinity), Number);
+  const n = a.length + Math.abs(k);
+  const out = Array.from({ length: n }, () => Array(n).fill(0));
+  for (let i = 0; i < a.length; i++) {
+    const r = k >= 0 ? i : i - k;
+    const c = k >= 0 ? i + k : i;
+    if (r >= 0 && r < n && c >= 0 && c < n) out[r][c] = a[i];
+  }
+  return asarray(out);
+}
+
+export function vander(x, N = null, increasing = false) {
+  const a = Array.from(asarray(x).toArray().flat(Infinity), Number);
+  const n = N == null ? a.length : N;
+  const out = a.map((xi) => {
+    const row = Array.from({ length: n }, (_, j) => xi ** j);
+    return increasing ? row : row.reverse();
+  });
+  return asarray(out);
+}
+
+export function broadcast_arrays(...args) {
+  const arrs = args.map((x) => asarray(x));
+  // only equal shapes or scalar broadcast to max size 1d
+  const maxSize = Math.max(...arrs.map((a) => a.size));
+  return arrs.map((a) => {
+    if (a.size === maxSize) return a;
+    if (a.size === 1) {
+      const v = a._valueAtFlat(0);
+      return asarray(Array.from({ length: maxSize }, () => v));
+    }
+    throw new RangeError("broadcast_arrays: incompatible shapes");
+  });
+}
+
+export function apply_along_axis(func1d, axis, arr) {
+  const a = asarray(arr);
+  if (a.ndim !== 2) throw new RangeError("apply_along_axis: 2-D only in this build");
+  if (axis === 1 || axis === -1) {
+    return asarray(a.toArray().map((row) => func1d(row)));
+  }
+  // axis 0: columns
+  const rows = a.toArray();
+  const cols = rows[0].length;
+  const out = [];
+  for (let j = 0; j < cols; j++) {
+    const col = rows.map((r) => r[j]);
+    out.push(func1d(col));
+  }
+  return asarray(out);
+}
 
 export const numpy = Object.freeze({
   NDArray, array, asarray, zeros, ones, full, arange, linspace, logspace, geomspace, eye,
@@ -1561,7 +1874,10 @@ export const numpy = Object.freeze({
   floor_divide, mod, remainder, fmod, hypot, heaviside,
   equal, not_equal, greater, greater_equal, less, less_equal,
   logical_and, logical_or, logical_xor, logical_not,
-  nanprod, nanvar, linalg
+  nanprod, nanvar, linalg,
+  ediff1d, flatnonzero, trim_zeros, unravel_index, ravel_multi_index,
+  vdot, kron, tensordot, angle, real, imag, conj, fromfunction,
+  diagflat, vander, broadcast_arrays, apply_along_axis
 });
 export default numpy;
 

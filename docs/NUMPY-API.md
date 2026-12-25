@@ -55,3 +55,10 @@ This is a **portable JavaScript subset** of NumPy — not a full BLAS/LAPACK sta
 
 ## Not implemented / limited
 Advanced indexing (`a[a>0]=…`), full broadcasting for all ops, object/string dtypes, masked arrays, `einsum` optimization paths, LAPACK SVD/eigh, memory-mapped arrays, ufunc `out=` / `where=` kwargs.
+
+
+## Recent additions (v39)
+
+`ediff1d`, `flatnonzero`, `trim_zeros`, `unravel_index`, `ravel_multi_index`, `vdot`, `kron`, `tensordot`, `angle`/`real`/`imag`/`conj`, `fromfunction`, `diagflat`, `vander`, `broadcast_arrays`, `apply_along_axis`
+
+`linalg.svd`, `linalg.null_space` (small-matrix Jacobi-style)

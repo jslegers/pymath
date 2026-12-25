@@ -54,3 +54,20 @@ export async function distributedGroupBy(frame, by, aggregations = {}, { workerP
   const merged=new Map();for(const part of parts.flat()){const id=JSON.stringify(part.key);let g=merged.get(id);if(!g){g={key:part.key,metrics:{}};merged.set(id,g);}for(const [name,m] of Object.entries(part.metrics)){const t=g.metrics[name]??={sum:0,count:0,min:Infinity,max:-Infinity};t.sum+=m.sum;t.count+=m.count;t.min=Math.min(t.min,m.min);t.max=Math.max(t.max,m.max);}}
   const out=[];for(const g of merged.values()){const row=Object.fromEntries(keys.map((k,i)=>[k,g.key[i]]));for(const [name,m] of Object.entries(g.metrics)){const [col,op]=name.split(':');row[`${col}_${op}`]=op==='sum'?m.sum:op==='count'?m.count:op==='min'?(m.count?m.min:NaN):op==='max'?(m.count?m.max:NaN):(m.count?m.sum/m.count:NaN);}out.push(row);}const {DataFrame}=await import('./dataframe.js');return new DataFrame(out);
 }
+
+
+/** Shared CPU matmul used by WASM/WebGPU fallbacks (row-major, Float64). */
+export function matmulCpu(a, b, m, k, n, { blockSize = 32 } = {}) {
+  if (a.length !== m * k || b.length !== k * n) throw new RangeError("matrix dimensions do not match buffers");
+  if (m * k * n >= 64 * 64 * 64) return blockedGemm({ a, b, m, k, n, blockSize });
+  const out = new Float64Array(m * n);
+  for (let i = 0; i < m; i++) {
+    for (let p = 0; p < k; p++) {
+      const v = a[i * k + p];
+      const base = i * n;
+      const brow = p * n;
+      for (let j = 0; j < n; j++) out[base + j] += v * b[brow + j];
+    }
+  }
+  return out;
+}
