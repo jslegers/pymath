@@ -91,9 +91,8 @@ export {
 } from './science/scipy.js';
 
 
-export { crosstab } from "./science/dataframe.js";
 
-export { get_dummies, cut, qcut, crosstab } from "./science/dataframe.js";
+export { get_dummies, cut, qcut, crosstab, from_records, from_dict } from "./science/dataframe.js";
 
 export {
   accel,
