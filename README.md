@@ -278,3 +278,11 @@ See [docs-PRODUCTION-V18.md](./docs-PRODUCTION-V18.md) for cluster discovery, re
 ## Release history
 
 Release changelogs are maintained in [`changelogs/`](./changelogs/), with the latest release in [`changelogs/CHANGELOG-v19.md`](./changelogs/CHANGELOG-v19.md).
+
+### NumPy and pandas API additions (v20.4)
+
+- NumPy-style `nanquantile` and `nanmedian` operate on logical array elements, including non-contiguous views; ordinary `quantile` propagates NaN.
+- pandas-style `Series.shift`, `Series.diff`, `Series.quantile`, `Series.median`, and `Series.rank` support common time-series and statistical workflows.
+- `DataFrame.melt` converts wide tables to long form.
+- `GroupBy.agg` supports `median`, `std`, `var`, `nunique`, `first`, and `last` in addition to the existing aggregations.
+- GitHub Actions uses the committed lockfile with `npm ci` for reproducible installs.

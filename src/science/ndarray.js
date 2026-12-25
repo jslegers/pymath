@@ -163,7 +163,9 @@ export const argmax=x=>{const a=asarray(x);let k=-1;for(let i=0;i<a.size;i++)if(
  * Public NumPy exports: quantile, a, p, i, f, percentile.
  * @public
  */
-export const quantile=(x,q)=>{const a=Array.from(asarray(x).data).sort((u,v)=>u-v);if(q<0||q>1)throw new RangeError('q must be in [0,1]');if(!a.length)return NaN;const p=(a.length-1)*q,i=Math.floor(p),f=p-i;return a[i]*(1-f)+a[Math.min(i+1,a.length-1)]*f;},percentile=(x,q)=>quantile(x,q/100);
+const interpolateQuantile=(values,q)=>{if(!Number.isFinite(q)||q<0||q>1)throw new RangeError('q must be in [0,1]');if(!values.length)return NaN;values.sort((u,v)=>u-v);const p=(values.length-1)*q,i=Math.floor(p),f=p-i;return values[i]*(1-f)+values[Math.min(i+1,values.length-1)]*f;};
+export const quantile=(x,q)=>{const a=asarray(x),values=Array.from({length:a.size},(_,i)=>a._valueAtFlat(i));if(values.some(Number.isNaN))return NaN;return interpolateQuantile(values,q);},percentile=(x,q)=>quantile(x,q/100);
+export const nanquantile=(x,q)=>{const a=asarray(x),values=Array.from({length:a.size},(_,i)=>a._valueAtFlat(i)).filter(v=>!Number.isNaN(v));return interpolateQuantile(values,q);},nanmedian=x=>nanquantile(x,0.5);
 /**
  * Public NumPy API: concatenate.
  * @public
@@ -481,5 +483,5 @@ export function cross(a, b) {
  * Public NumPy exports: numpy.
  * @public
  */
-export const numpy=Object.freeze({NDArray,array,asarray,zeros,ones,full,arange,linspace,eye,add,subtract,multiply,divide,power,maximum,minimum,exp,log,sqrt,sin,cos,tan,abs,floor,ceil,round,negative,sum,mean,std,var:var_,min,max,dot,matmul,einsum,prod,cumsum,diff,clip,where,zerosLike,onesLike,isfinite,isnan,all,any,argmax,argmin,quantile,percentile,concatenate,stack,vstack,hstack,diag,trace,random,default_rng,encodeNPY,decodeNPY,sort,argsort,unique,squeeze,expandDims,flatten,ravel,repeat,tile,flip,roll,nonzero,countNonzero,cumprod,median,isclose,allclose,arrayEqual,outer,inner,cross,nansum,nanmean,nanmin,nanmax,nanstd});
+export const numpy=Object.freeze({NDArray,array,asarray,zeros,ones,full,arange,linspace,eye,add,subtract,multiply,divide,power,maximum,minimum,exp,log,sqrt,sin,cos,tan,abs,floor,ceil,round,negative,sum,mean,std,var:var_,min,max,dot,matmul,einsum,prod,cumsum,diff,clip,where,zerosLike,onesLike,isfinite,isnan,all,any,argmax,argmin,quantile,percentile,concatenate,stack,vstack,hstack,diag,trace,random,default_rng,encodeNPY,decodeNPY,sort,argsort,unique,squeeze,expandDims,flatten,ravel,repeat,tile,flip,roll,nonzero,countNonzero,cumprod,median,isclose,allclose,arrayEqual,outer,inner,cross,nansum,nanmean,nanmin,nanmax,nanstd,nanquantile,nanmedian});
 export default numpy;

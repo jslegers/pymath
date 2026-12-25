@@ -95,3 +95,7 @@ Focused engineering release: multi-host HTTP partition workers, adaptive partiti
 - Added a Raft consensus core with caller-provided durable storage and peer transport adapters.
 - Added three-peer election and majority-commit protocol tests.
 - Documented outstanding multi-host operational work and the physical-GPU validation blocker; GPU factorization is not represented as production-ready.
+
+## v20.4 — NumPy/pandas expansion and reproducible installs
+
+See [CHANGELOG-v20.4.md](CHANGELOG-v20.4.md) for the full feature and validation notes.
