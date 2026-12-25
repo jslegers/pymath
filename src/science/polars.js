@@ -2,7 +2,7 @@
  * Polars-inspired columnar query API. LazyFrame defers operations until collect().
  * Expressions are immutable and evaluate once per row; no external dependency required.
  */
-import { DataFrame, Series, concat, merge } from './dataframe.js';
+import { DataFrame, Series, concat, merge, mergeAsOf } from './dataframe.js';
 
 export class Expr {
   constructor(fn, name=null) { this._fn=fn; this._name=name; }
@@ -19,6 +19,18 @@ export class Expr {
   isNull(){return new Expr((r,i)=>r[this._name]==null,this._name);}
   isNotNull(){return new Expr((r,i)=>{const v=this._fn(r,i);return !(v==null||v===undefined||(typeof v==='number'&&Number.isNaN(v)));},this._name);}
   shift(n=1){const k=n|0;return new Expr((r,i,rows)=>{if(!Array.isArray(rows))return null;const j=i-k;if(j<0||j>=rows.length)return null;return this._fn(rows[j],j,rows);},this._name);}
+
+  forwardFill(){return new Expr((r,i,rows)=>{if(!Array.isArray(rows))return this._fn(r,i);let v=this._fn(r,i,rows);if(v!=null&&!(typeof v==='number'&&Number.isNaN(v)))return v;for(let j=i-1;j>=0;j--){const u=this._fn(rows[j],j,rows);if(u!=null&&!(typeof u==='number'&&Number.isNaN(u)))return u;}return null;},this._name);}
+  backwardFill(){return new Expr((r,i,rows)=>{if(!Array.isArray(rows))return this._fn(r,i);let v=this._fn(r,i,rows);if(v!=null&&!(typeof v==='number'&&Number.isNaN(v)))return v;for(let j=i+1;j<rows.length;j++){const u=this._fn(rows[j],j,rows);if(u!=null&&!(typeof u==='number'&&Number.isNaN(u)))return u;}return null;},this._name);}
+  fillNan(value){return new Expr((r,i)=>{const v=this._fn(r,i);return (typeof v==='number'&&Number.isNaN(v))?value:v;},this._name);}
+  isBetween(lo,hi,{closed='both'}={}){return new Expr((r,i)=>{const v=Number(this._fn(r,i));if(!Number.isFinite(v))return false;if(closed==='both')return v>=lo&&v<=hi;if(closed==='neither')return v>lo&&v<hi;if(closed==='left')return v>=lo&&v<hi;return v>lo&&v<=hi;},this._name);}
+  strLen(){return new Expr((r,i)=>String(this._fn(r,i)??'').length,this._name);}
+  strContains(pat){return new Expr((r,i)=>String(this._fn(r,i)??'').includes(String(pat)),this._name);}
+  strStartsWith(pfx){return new Expr((r,i)=>String(this._fn(r,i)??'').startsWith(String(pfx)),this._name);}
+  strEndsWith(sfx){return new Expr((r,i)=>String(this._fn(r,i)??'').endsWith(String(sfx)),this._name);}
+  strToLower(){return new Expr((r,i)=>String(this._fn(r,i)??'').toLowerCase(),this._name);}
+  strToUpper(){return new Expr((r,i)=>String(this._fn(r,i)??'').toUpperCase(),this._name);}
+  strSplit(sep){return new Expr((r,i)=>String(this._fn(r,i)??'').split(sep),this._name);}
   abs(){return new Expr((r,i)=>{const raw=this._fn(r,i);if(raw==null||raw===undefined)return null;const v=Number(raw);return Number.isFinite(v)?Math.abs(v):null;},this._name);}
   isIn(values){const set=new Set(values);return new Expr((r,i)=>set.has(this._fn(r,i)),this._name);}
   between(low,high){return this.ge(low).and(this.le(high));}
@@ -116,6 +128,7 @@ export class LazyFrame {
 
   unique(subset=null){return this._add({type:'unique',subset});}
   join(other,{on,leftOn=on,rightOn=on,how='inner',suffixes=['_x','_y']}={}){return this._add({type:'join',other,on,leftOn,rightOn,how,suffixes});}
+  joinAsof(other,{leftOn,rightOn,on,strategy='backward',tolerance=Infinity}={}){return this._add({type:'joinAsof',other,leftOn:leftOn??on,rightOn:rightOn??on,strategy,tolerance});}
   reverse(){return this._add({type:'reverse'});}
   rename(mapping){return this._add({type:'rename',mapping});}
   withRowCount(name='row_nr'){return this._add({type:'withRowCount',name});}
@@ -138,6 +151,7 @@ export class LazyFrame {
       else if(op.type==='sample'){let seed=(op.seed>>>0)||1;const rand=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/0x100000000;};const ix=Array.from({length:df.length},(_,i)=>i);for(let i=ix.length-1;i>0;i--){const j=(rand()*(i+1))|0;[ix[i],ix[j]]=[ix[j],ix[i]];}df=df._takeIds(ix.slice(0,Math.min(op.n,ix.length)));}
       else if(op.type==='unique')df=df.dropDuplicates(op.subset??df.columns);
       else if(op.type==='join')df=df.join(op.other instanceof DataFrame?op.other:new DataFrame(op.other),op);
+      else if(op.type==='joinAsof'){const right=op.other instanceof DataFrame?op.other:new DataFrame(op.other);df=typeof df.mergeAsOf==='function'?df.mergeAsOf(right,{leftOn:op.leftOn,rightOn:op.rightOn,direction:op.strategy,tolerance:op.tolerance}):mergeAsOf(df,right,{leftOn:op.leftOn,rightOn:op.rightOn,direction:op.strategy,tolerance:op.tolerance});}
       else if(op.type==='reverse')df=df._takeIds(Array.from({length:df.length},(_,i)=>df.length-1-i));
       else if(op.type==='rename'){const data={};for(const c of df.columns){const nn=op.mapping[c]??c;data[nn]=df.get(c).toArray();}df=new DataFrame(data,{index:df.index});}
       else if(op.type==='withRowCount'){const data=Object.fromEntries(df.columns.map(c=>[c,df.get(c).toArray()]));data[op.name]=Array.from({length:df.length},(_,i)=>i);df=new DataFrame(data,{index:df.index});}

@@ -39,3 +39,12 @@ Construction, indexing (`at`, index labels), `map` / `apply` / `filter`
 
 ## Limits
 No full `loc`/`iloc` label engines, MultiIndex advanced indexing, sparse frames, or categorical arithmetic beyond helpers.
+
+
+## Recent additions (v38)
+
+Series: `mode`, `idxmin`/`idxmax`, `cumprod`/`cummin`/`cummax`, `round`, `where`/`mask`, `to_numpy`, `to_dict`
+
+DataFrame: `to_dict`, `add_prefix`/`add_suffix`, `select_dtypes`, `cov`, `corrwith`, `where`, `idxmin`/`idxmax`
+
+Helpers: `from_records`, `from_dict`

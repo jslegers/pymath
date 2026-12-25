@@ -38,3 +38,10 @@ Other: `alias` `cast` `isIn` `between`
 
 ## Limits
 No streaming engine, no query optimizer beyond linear plan replay, no Arrow zero-copy execution. Expressions re-evaluate per row in JS.
+
+
+## Recent additions (v38)
+
+Expr: `forwardFill`/`backwardFill`, `fillNan`, `isBetween`, `strLen`, `strContains`, `strStartsWith`/`strEndsWith`, `strToLower`/`strToUpper`, `strSplit`
+
+LazyFrame: `joinAsof`
