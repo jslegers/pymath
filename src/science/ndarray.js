@@ -1125,6 +1125,423 @@ export function lexsort(keys) {
   return asarray(idx);
 }
 
+
+// ---------------------------------------------------------------------------
+// NumPy feature-completeness batch (v35)
+// ---------------------------------------------------------------------------
+
+export function empty(shape, dtype = "float64") {
+  const sh = Array.isArray(shape) ? shape : [shape];
+  return full(sh, 0, dtype); // JS has no uninitialized typed arrays meaningfully
+}
+
+export function empty_like(a, dtype = null) {
+  const x = asarray(a);
+  return empty(x.shape, dtype ?? x.dtype);
+}
+
+export function identity(n, dtype = "float64") {
+  return eye(n, n, 0, dtype);
+}
+
+export function tri(N, M = null, k = 0, dtype = "float64") {
+  const rows = N | 0;
+  const cols = M == null ? rows : (M | 0);
+  const out = [];
+  for (let i = 0; i < rows; i++) {
+    const row = [];
+    for (let j = 0; j < cols; j++) row.push(j <= i + k ? 1 : 0);
+    out.push(row);
+  }
+  return asarray(out, dtype);
+}
+
+export function tril(m, k = 0) {
+  const a = asarray(m);
+  if (a.ndim !== 2) throw new RangeError("tril expects 2-D");
+  const [r, c] = a.shape;
+  const out = [];
+  for (let i = 0; i < r; i++) {
+    const row = [];
+    for (let j = 0; j < c; j++) row.push(i >= j - k ? a.get(i, j) : 0);
+    out.push(row);
+  }
+  return asarray(out, a.dtype);
+}
+
+export function triu(m, k = 0) {
+  const a = asarray(m);
+  if (a.ndim !== 2) throw new RangeError("triu expects 2-D");
+  const [r, c] = a.shape;
+  const out = [];
+  for (let i = 0; i < r; i++) {
+    const row = [];
+    for (let j = 0; j < c; j++) row.push(i <= j - k ? a.get(i, j) : 0);
+    out.push(row);
+  }
+  return asarray(out, a.dtype);
+}
+
+export function swapaxes(a, axis1, axis2) {
+  const x = asarray(a);
+  const axes = Array.from({ length: x.ndim }, (_, i) => i);
+  const t = axes[axis1];
+  axes[axis1] = axes[axis2];
+  axes[axis2] = t;
+  return x.transpose(...axes);
+}
+
+export function moveaxis(a, source, destination) {
+  const x = asarray(a);
+  const src = Array.isArray(source) ? source : [source];
+  const dst = Array.isArray(destination) ? destination : [destination];
+  if (src.length !== dst.length) throw new RangeError("moveaxis length mismatch");
+  const axes = Array.from({ length: x.ndim }, (_, i) => i);
+  const order = axes.filter((ax) => !src.includes(ax));
+  const pairs = src.map((s, i) => [dst[i], s]).sort((a, b) => a[0] - b[0]);
+  for (const [d, s] of pairs) order.splice(d, 0, s);
+  return x.transpose(...order);
+}
+
+export function rot90(m, k = 1, axes = [0, 1]) {
+  let a = asarray(m);
+  k = ((k % 4) + 4) % 4;
+  for (let i = 0; i < k; i++) {
+    // transpose then flip along second axis of pair
+    a = swapaxes(a, axes[0], axes[1]);
+    a = flip(a, axes[1]);
+  }
+  return a;
+}
+
+export function flipud(m) { return flip(asarray(m), 0); }
+export function fliplr(m) { return flip(asarray(m), 1); }
+
+export function append(arr, values, axis = null) {
+  const a = asarray(arr);
+  const v = asarray(values);
+  if (axis == null) {
+    return concatenate([a.reshape([-1]), v.reshape([-1])], 0);
+  }
+  return concatenate([a, v], axis);
+}
+
+export function delete_(arr, indices, axis = null) {
+  const a = asarray(arr);
+  const idx = new Set((Array.isArray(indices) ? indices : [indices]).map(Number));
+  if (axis == null) {
+    const flat = a.toArray().flat(Infinity);
+    return asarray(flat.filter((_, i) => !idx.has(i)));
+  }
+  if (a.ndim !== 2 || axis !== 0) {
+    // axis 0 rows for 2d; simple path
+    const rows = a.toArray();
+    return asarray(rows.filter((_, i) => !idx.has(i)));
+  }
+  const rows = a.toArray();
+  return asarray(rows.filter((_, i) => !idx.has(i)));
+}
+export { delete_ as delete };
+
+export function compress(condition, a, axis = null) {
+  const cond = Array.from(asarray(condition).toArray().flat(Infinity)).map(Boolean);
+  const x = asarray(a);
+  if (axis == null) {
+    const flat = x.toArray().flat(Infinity);
+    return asarray(flat.filter((_, i) => cond[i]));
+  }
+  const rows = x.toArray();
+  return asarray(rows.filter((_, i) => cond[i]));
+}
+
+export function extract(condition, arr) {
+  return compress(condition, arr, null);
+}
+
+/** Element-wise ufuncs */
+function _ufunc1(name, fn) {
+  return function ufunc(x) {
+    const a = asarray(x);
+    const out = new Float64Array(a.size);
+    for (let i = 0; i < a.size; i++) out[i] = fn(Number(a._valueAtFlat(i)));
+    return asarray(Array.from(out), "float64").reshape(a.shape);
+  };
+}
+function _ufunc2(name, fn) {
+  return function ufunc(x, y) {
+    const a = asarray(x), b = asarray(y);
+    const n = Math.max(a.size, b.size);
+    // equal-size or scalar broadcast
+    const out = new Float64Array(a.size);
+    const bScalar = b.size === 1;
+    if (!bScalar && b.size !== a.size) throw new RangeError(name + ": shape mismatch");
+    for (let i = 0; i < a.size; i++) {
+      out[i] = fn(Number(a._valueAtFlat(i)), Number(b._valueAtFlat(bScalar ? 0 : i)));
+    }
+    return asarray(Array.from(out), "float64").reshape(a.shape);
+  };
+}
+
+export const log2 = _ufunc1("log2", Math.log2);
+export const log10 = _ufunc1("log10", Math.log10);
+export const log1p = _ufunc1("log1p", Math.log1p);
+export const expm1 = _ufunc1("expm1", Math.expm1);
+export const reciprocal = _ufunc1("reciprocal", (x) => 1 / x);
+export const cbrt = _ufunc1("cbrt", Math.cbrt);
+export const degrees = _ufunc1("degrees", (x) => (x * 180) / Math.PI);
+export const radians = _ufunc1("radians", (x) => (x * Math.PI) / 180);
+export const arcsin = _ufunc1("arcsin", Math.asin);
+export const arccos = _ufunc1("arccos", Math.acos);
+export const arctan = _ufunc1("arctan", Math.atan);
+export const sinh = _ufunc1("sinh", Math.sinh);
+export const cosh = _ufunc1("cosh", Math.cosh);
+export const tanh = _ufunc1("tanh", Math.tanh);
+export const arcsinh = _ufunc1("arcsinh", Math.asinh);
+export const arccosh = _ufunc1("arccosh", Math.acosh);
+export const arctanh = _ufunc1("arctanh", Math.atanh);
+
+export const arctan2 = _ufunc2("arctan2", Math.atan2);
+export const floor_divide = _ufunc2("floor_divide", (x, y) => Math.floor(x / y));
+export const mod = _ufunc2("mod", (x, y) => ((x % y) + y) % y);
+export const remainder = mod;
+export const fmod = _ufunc2("fmod", (x, y) => x % y);
+export const hypot = _ufunc2("hypot", Math.hypot);
+export const maximum_ufunc = _ufunc2("maximum", Math.max);
+export const minimum_ufunc = _ufunc2("minimum", Math.min);
+
+export const equal = _ufunc2("equal", (x, y) => (x === y ? 1 : 0));
+export const not_equal = _ufunc2("not_equal", (x, y) => (x !== y ? 1 : 0));
+export const greater = _ufunc2("greater", (x, y) => (x > y ? 1 : 0));
+export const greater_equal = _ufunc2("greater_equal", (x, y) => (x >= y ? 1 : 0));
+export const less = _ufunc2("less", (x, y) => (x < y ? 1 : 0));
+export const less_equal = _ufunc2("less_equal", (x, y) => (x <= y ? 1 : 0));
+
+export const logical_and = _ufunc2("logical_and", (x, y) => (x && y ? 1 : 0));
+export const logical_or = _ufunc2("logical_or", (x, y) => (x || y ? 1 : 0));
+export const logical_xor = _ufunc2("logical_xor", (x, y) => ((!!x) !== (!!y) ? 1 : 0));
+export const logical_not = _ufunc1("logical_not", (x) => (x ? 0 : 1));
+
+export function heaviside(x1, x2 = 0.5) {
+  const a = asarray(x1);
+  const out = new Float64Array(a.size);
+  for (let i = 0; i < a.size; i++) {
+    const v = Number(a._valueAtFlat(i));
+    out[i] = v < 0 ? 0 : v === 0 ? x2 : 1;
+  }
+  return asarray(Array.from(out)).reshape(a.shape);
+}
+
+export function nanprod(a) {
+  const x = asarray(a);
+  let p = 1;
+  for (let i = 0; i < x.size; i++) {
+    const v = Number(x._valueAtFlat(i));
+    if (Number.isFinite(v)) p *= v;
+  }
+  return p;
+}
+
+export function nanvar(a, ddof = 0) {
+  const x = asarray(a);
+  const vals = [];
+  for (let i = 0; i < x.size; i++) {
+    const v = Number(x._valueAtFlat(i));
+    if (Number.isFinite(v)) vals.push(v);
+  }
+  if (vals.length <= ddof) return NaN;
+  const m = vals.reduce((s, v) => s + v, 0) / vals.length;
+  return vals.reduce((s, v) => s + (v - m) ** 2, 0) / (vals.length - ddof);
+}
+
+export function column_stack(tup) {
+  const cols = tup.map((t) => {
+    const a = asarray(t);
+    return a.ndim === 1 ? a.reshape([a.size, 1]) : a;
+  });
+  return concatenate(cols, 1);
+}
+
+export function row_stack(tup) {
+  return vstack(tup);
+}
+
+export function dstack(tup) {
+  // stack along third axis — promote 1d/2d
+  const arrs = tup.map((t) => {
+    let a = asarray(t);
+    if (a.ndim === 1) a = a.reshape([1, a.size, 1]);
+    else if (a.ndim === 2) a = a.reshape([a.shape[0], a.shape[1], 1]);
+    return a;
+  });
+  return concatenate(arrs, 2);
+}
+
+export function array_split(ary, indices_or_sections, axis = 0) {
+  const a = asarray(ary);
+  if (a.ndim !== 1 && axis !== 0) {
+    // only axis 0 / 1d supported fully
+  }
+  const data = a.ndim === 1 ? a.toArray() : a.toArray();
+  const n = data.length;
+  let sections;
+  if (typeof indices_or_sections === "number") {
+    const k = indices_or_sections | 0;
+    const size = Math.floor(n / k);
+    const rem = n % k;
+    sections = [];
+    let start = 0;
+    for (let i = 0; i < k; i++) {
+      const len = size + (i < rem ? 1 : 0);
+      sections.push(asarray(data.slice(start, start + len)));
+      start += len;
+    }
+    return sections;
+  }
+  const idx = [0, ...indices_or_sections, n];
+  const out = [];
+  for (let i = 0; i < idx.length - 1; i++) out.push(asarray(data.slice(idx[i], idx[i + 1])));
+  return out;
+}
+
+export function hsplit(ary, indices_or_sections) {
+  const a = asarray(ary);
+  if (a.ndim === 1) return array_split(a, indices_or_sections, 0);
+  // split columns
+  const rows = a.toArray();
+  const cols = rows[0].length;
+  let cuts;
+  if (typeof indices_or_sections === "number") {
+    const k = indices_or_sections | 0;
+    if (cols % k) throw new RangeError("hsplit: does not divide evenly");
+    const w = cols / k;
+    cuts = Array.from({ length: k }, (_, i) => i * w);
+    cuts.push(cols);
+  } else {
+    cuts = [0, ...indices_or_sections, cols];
+  }
+  const parts = [];
+  for (let p = 0; p < cuts.length - 1; p++) {
+    parts.push(asarray(rows.map((r) => r.slice(cuts[p], cuts[p + 1]))));
+  }
+  return parts;
+}
+
+export function vsplit(ary, indices_or_sections) {
+  return array_split(asarray(ary), indices_or_sections, 0);
+}
+
+/** Minimal numpy.linalg */
+export const linalg = Object.freeze({
+  norm(x, ord = null) {
+    const a = asarray(x);
+    if (ord == null || ord === 2) {
+      let s = 0;
+      for (let i = 0; i < a.size; i++) s += Number(a._valueAtFlat(i)) ** 2;
+      return Math.sqrt(s);
+    }
+    if (ord === 1) {
+      let s = 0;
+      for (let i = 0; i < a.size; i++) s += Math.abs(Number(a._valueAtFlat(i)));
+      return s;
+    }
+    if (ord === Infinity) {
+      let m = 0;
+      for (let i = 0; i < a.size; i++) m = Math.max(m, Math.abs(Number(a._valueAtFlat(i))));
+      return m;
+    }
+    if (ord === -Infinity) {
+      let m = Infinity;
+      for (let i = 0; i < a.size; i++) m = Math.min(m, Math.abs(Number(a._valueAtFlat(i))));
+      return m;
+    }
+    // Frobenius for 2d
+    if (ord === "fro") return linalg.norm(a, 2);
+    throw new RangeError("unsupported ord");
+  },
+  det(a) {
+    const A = asarray(a);
+    if (A.ndim !== 2 || A.shape[0] !== A.shape[1]) throw new RangeError("det needs square matrix");
+    const n = A.shape[0];
+    const M = A.toArray().map((r) => r.map(Number));
+    let d = 1;
+    for (let i = 0; i < n; i++) {
+      let piv = i;
+      for (let r = i + 1; r < n; r++) if (Math.abs(M[r][i]) > Math.abs(M[piv][i])) piv = r;
+      if (Math.abs(M[piv][i]) < 1e-15) return 0;
+      if (piv !== i) { const tmp = M[i]; M[i] = M[piv]; M[piv] = tmp; d = -d; }
+      d *= M[i][i];
+      for (let r = i + 1; r < n; r++) {
+        const f = M[r][i] / M[i][i];
+        for (let c = i; c < n; c++) M[r][c] -= f * M[i][c];
+      }
+    }
+    return d;
+  },
+  inv(a) {
+    const A = asarray(a);
+    if (A.ndim !== 2 || A.shape[0] !== A.shape[1]) throw new RangeError("inv needs square");
+    const n = A.shape[0];
+    const M = A.toArray().map((r) => r.map(Number));
+    const I = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => (i === j ? 1 : 0)));
+    for (let i = 0; i < n; i++) {
+      let piv = i;
+      for (let r = i + 1; r < n; r++) if (Math.abs(M[r][i]) > Math.abs(M[piv][i])) piv = r;
+      if (Math.abs(M[piv][i]) < 1e-15) throw new RangeError("singular matrix");
+      if (piv !== i) { [M[i], M[piv]] = [M[piv], M[i]]; [I[i], I[piv]] = [I[piv], I[i]]; }
+      const div = M[i][i];
+      for (let c = 0; c < n; c++) { M[i][c] /= div; I[i][c] /= div; }
+      for (let r = 0; r < n; r++) {
+        if (r === i) continue;
+        const f = M[r][i];
+        for (let c = 0; c < n; c++) { M[r][c] -= f * M[i][c]; I[r][c] -= f * I[i][c]; }
+      }
+    }
+    return asarray(I);
+  },
+  solve(a, b) {
+    // Gauss elimination
+    const A = asarray(a);
+    const B = asarray(b);
+    const n = A.shape[0];
+    const M = A.toArray().map((r, i) => {
+      const row = r.map(Number);
+      if (B.ndim === 1) row.push(Number(B._valueAtFlat(i)));
+      else row.push(...B.toArray()[i].map(Number));
+      return row;
+    });
+    const m = M[0].length - n;
+    for (let i = 0; i < n; i++) {
+      let piv = i;
+      for (let r = i + 1; r < n; r++) if (Math.abs(M[r][i]) > Math.abs(M[piv][i])) piv = r;
+      if (Math.abs(M[piv][i]) < 1e-15) throw new RangeError("singular matrix");
+      if (piv !== i) [M[i], M[piv]] = [M[piv], M[i]];
+      const div = M[i][i];
+      for (let c = i; c < n + m; c++) M[i][c] /= div;
+      for (let r = 0; r < n; r++) {
+        if (r === i) continue;
+        const f = M[r][i];
+        for (let c = i; c < n + m; c++) M[r][c] -= f * M[i][c];
+      }
+    }
+    if (B.ndim === 1) return asarray(M.map((r) => r[n]));
+    return asarray(M.map((r) => r.slice(n)));
+  },
+  matrix_power(a, n) {
+    let nInt = n | 0;
+    let base = asarray(a);
+    if (nInt < 0) { base = linalg.inv(base); nInt = -nInt; }
+    if (nInt === 0) return eye(base.shape[0]);
+    let result = null;
+    let p = base;
+    while (nInt > 0) {
+      if (nInt & 1) result = result ? matmul(result, p) : p;
+      p = matmul(p, p);
+      nInt >>= 1;
+    }
+    return result;
+  },
+});
+
 export const numpy = Object.freeze({
   NDArray, array, asarray, zeros, ones, full, arange, linspace, logspace, geomspace, eye,
   add, subtract, multiply, divide, power, maximum, minimum, exp, log, sqrt, sin, cos, tan,
@@ -1135,7 +1552,16 @@ export const numpy = Object.freeze({
   expandDims, flatten, ravel, repeat, tile, flip, roll, nonzero, countNonzero, cumprod, median,
   isclose, allclose, arrayEqual, outer, inner, cross, nansum, nanmean, nanmin, nanmax, nanstd,
   nanquantile, nanmedian, meshgrid, histogram, bincount, gradient, atleast_1d, atleast_2d,
-  broadcast_to, trapz, trapezoid, searchsorted, digitize, argwhere, full_like, zeros_like, ones_like, polyfit, polyval, cov, nan_to_num, isin, in1d, union1d, intersect1d, setdiff1d, setxor1d, nanargmax, nanargmin, vectorize, corrcoef, average, ptp, count_nonzero, lexsort
+  broadcast_to, trapz, trapezoid, searchsorted, digitize, argwhere, full_like, zeros_like, ones_like, polyfit, polyval, cov, nan_to_num, isin, in1d, union1d, intersect1d, setdiff1d, setxor1d, nanargmax, nanargmin, vectorize, corrcoef, average, ptp, count_nonzero, lexsort,
+  empty, empty_like, identity, tri, tril, triu, swapaxes, moveaxis, rot90, flipud, fliplr,
+  append, delete_, delete: delete_, compress, extract, column_stack, row_stack, dstack,
+  array_split, hsplit, vsplit,
+  log2, log10, log1p, expm1, reciprocal, cbrt, degrees, radians,
+  arcsin, arccos, arctan, arctan2, sinh, cosh, tanh, arcsinh, arccosh, arctanh,
+  floor_divide, mod, remainder, fmod, hypot, heaviside,
+  equal, not_equal, greater, greater_equal, less, less_equal,
+  logical_and, logical_or, logical_xor, logical_not,
+  nanprod, nanvar, linalg
 });
 export default numpy;
 
