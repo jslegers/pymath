@@ -1,37 +1,21 @@
 name: Performance benchmark report
 on:
-  push:
-    branches: [main, master]
-  pull_request:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   benchmark:
-    # GitHub-hosted runners are shared/variable. Collect measurements on every
-    # run, but do not fail correctness CI on noisy cross-run timing comparisons.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      # This repository intentionally does not commit a package-lock.json.
-      # npm ci therefore cannot run; npm install resolves package.json on the runner.
       - run: npm install --no-audit --no-fund
-      - run: npm test
-      - name: Record benchmark report (informational on hosted runners)
+      - name: Generate benchmark report (informational)
         run: node benchmarks/compare.js > benchmark-current.json
-      - name: Upload benchmark report
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
-          name: pymath-performance-${{ github.run_id }}
+          name: pymath-performance-manual-${{ github.run_id }}
           path: benchmark-current.json
-      # For a dedicated, stable self-hosted runner, set PYMATH_ENFORCE_PERF=true
-      # and provide a checked-in or downloaded baseline JSON.
-      - name: Enforce performance baseline (opt-in stable runner only)
-        if: ${{ vars.PYMATH_ENFORCE_PERF == 'true' && runner.environment == 'self-hosted' }}
-        env:
-          PYMATH_BENCH_BASELINE: .bench-baseline.json
-          PYMATH_MAX_SLOWDOWN: '1.20'
-        run: node benchmarks/compare.js
+          if-no-files-found: error

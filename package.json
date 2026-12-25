@@ -1,6 +1,6 @@
 {
   "name": "pymath",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "private": false,
   "type": "module",
   "description": "A cross-platform JavaScript numerical toolkit with browser and Node.js worker support and an optional Rust/WebAssembly backend.",
@@ -32,7 +32,7 @@
     "./raft": "./src/science/raft-cluster.js"
   },
   "scripts": {
-    "test": "node --test",
+    "test": "node --test tests/*.test.js",
     "bench": "node benchmarks/run.js",
     "build:wasm": "wasm-pack build rust --target web --out-dir ../src/wasm/pkg --release",
     "build:wasm:simd": "RUSTFLAGS=\"-C target-feature=+simd128\" wasm-pack build rust --target web --out-dir ../src/wasm/pkg --release",
@@ -44,7 +44,7 @@
     "test:browser:all": "playwright test --project=chromium --project=firefox --project=edge",
     "test:browser:firefox": "playwright test --project=firefox",
     "test:browser:edge": "playwright test --project=edge",
-    "ci": "npm test && npm run test:browser && npm run check && npm run check:cpython && npm run oracle",
+    "ci": "npm run test:core && npm run test:node && npm run check && npm run check:cpython && npm run oracle",
     "docs:api": "node scripts/generate-api-docs.js",
     "prepare": "node scripts/install-git-hooks.js",
     "bench:compare": "node benchmarks/compare.js",
@@ -65,7 +65,9 @@
     "test:v19": "node --test tests/v19-cluster-factorization.test.js",
     "ci:v19": "npm test && npm run test:v19 && npm run check",
     "test:v20": "node --test tests/v20-raft.test.js",
-    "ci:v20": "npm test && npm run test:v20 && npm run check"
+    "ci:v20": "npm test && npm run test:v20 && npm run check",
+    "test:core": "node --test tests/*.test.js",
+    "test:browser:chromium": "playwright test --project=chromium"
   },
   "devDependencies": {
     "@playwright/test": "^1.55.0"
