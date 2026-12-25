@@ -31,9 +31,18 @@ export class Expr {
   isFinite(){return new Expr((r,i)=>Number.isFinite(Number(this._fn(r,i))),this._name);}
   sqrt(){return new Expr((r,i)=>Math.sqrt(this._fn(r,i)),this._name);}
   log(){return new Expr((r,i)=>Math.log(this._fn(r,i)),this._name);}
+  exp(){return new Expr((r,i)=>Math.exp(this._fn(r,i)),this._name);}
+  pow(exp){return this._binary(exp,(a,b)=>a**b);}
+  clip(lo,hi){return new Expr((r,i)=>{const v=Number(this._fn(r,i));return Math.min(hi,Math.max(lo,v));},this._name);}
+  startsWith(prefix){return new Expr((r,i)=>String(this._fn(r,i)??'').startsWith(prefix),this._name);}
+  endsWith(suffix){return new Expr((r,i)=>String(this._fn(r,i)??'').endsWith(suffix),this._name);}
+  replace(pattern,replacement){return new Expr((r,i)=>String(this._fn(r,i)??'').replace(pattern,replacement),this._name);}
+  length(){return new Expr((r,i)=>String(this._fn(r,i)??'').length,this._name);}
+  isNan(){return new Expr((r,i)=>Number.isNaN(Number(this._fn(r,i))),this._name);}
   sum(){return aggregate(this,'sum');} mean(){return aggregate(this,'mean');}
   min(){return aggregate(this,'min');} max(){return aggregate(this,'max');} count(){return aggregate(this,'count');}
 }
+
 function asExpr(x){return x instanceof Expr?x:lit(x);}
 function aggregate(expr,op){return new Expr((rows)=>{const a=rows.map((r,i)=>expr._fn(r,i)).filter(v=>v!=null&&Number.isFinite(Number(v))).map(Number);if(op==='count')return a.length;if(!a.length)return NaN;if(op==='sum')return a.reduce((x,y)=>x+y,0);if(op==='mean')return a.reduce((x,y)=>x+y,0)/a.length;return op==='min'?Math.min(...a):Math.max(...a);},expr._name);}
 export const col=name=>new Expr(r=>r[name],name);

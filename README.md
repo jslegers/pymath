@@ -4,7 +4,10 @@
 
 > `pymath` is an independent JavaScript implementation. It does not embed Python or depend on the Python NumPy package. Its array API is a useful NumPy-inspired subset, not a drop-in implementation of all NumPy features.
 
+**v23** expands SciPy-inspired stats (t-tests, rank correlations, distributions), signal (`convolve`/`correlate`), spatial distances, optimization (`curve_fit`, Nelder–Mead), integration (`simpson`/`quad`), and Polars expression helpers. See [V23-EXPANSION.md](docs/V23-EXPANSION.md) and `examples/scipy-v23.mjs`.
+
 ## Usage examples
+
 
 For side-by-side Python equivalents and runnable JavaScript examples covering scalar math, NumPy-style arrays, pandas-style tables, statistics, integration, interpolation, linear algebra, complex numbers, FFT, and random numbers, see [Python-to-pymath examples](docs/PYTHON-TO-JAVASCRIPT-EXAMPLES.md).
 

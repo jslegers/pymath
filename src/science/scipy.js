@@ -1,47 +1,808 @@
 /**
  * SciPy-inspired numerical algorithms implemented in portable JavaScript.
- * API is intentionally focused on common stats, linear algebra, optimization,
- * integration, interpolation and special functions.
+ * Expanded in v23: richer stats (t-tests, chi-square, ranks, distributions),
+ * signal (convolve/correlate), spatial distances, better optimization &
+ * integration, and performance-conscious helpers that avoid needless
+ * allocations on typed-array inputs.
+ *
+ * These are focused, dependency-free implementations — not full SciPy parity.
  */
 import { asarray } from './ndarray.js';
 import { linalg as npLinalg } from './advanced.js';
-const finite=a=>Array.from(a).map(Number).filter(Number.isFinite);
-const mean=a=>a.length?a.reduce((s,x)=>s+x,0)/a.length:NaN;
-const variance=(a,ddof=0)=>{const m=mean(a);return a.length>ddof?a.reduce((s,x)=>s+(x-m)**2,0)/(a.length-ddof):NaN;};
-const erf=x=>{const s=x<0?-1:1,a=Math.abs(x),t=1/(1+0.3275911*a);return s*(1-(((((1.061405429*t-1.453152027)*t)+1.421413741)*t-0.284496736)*t+0.254829592)*t*Math.exp(-a*a));};
-const normalCDF=x=>0.5*(1+erf(x/Math.SQRT2));
-const normalPDF=x=>Math.exp(-x*x/2)/Math.sqrt(2*Math.PI);
-export const stats=Object.freeze({
- describe(data){const a=finite(data).sort((x,y)=>x-y);if(!a.length)return {n:0,min:NaN,max:NaN,mean:NaN,variance:NaN,skewness:NaN,kurtosis:NaN};const m=mean(a),v=variance(a),sd=Math.sqrt(v),m3=mean(a.map(x=>(x-m)**3)),m4=mean(a.map(x=>(x-m)**4));return {n:a.length,min:a[0],max:a.at(-1),mean:m,variance:v,skewness:sd?m3/sd**3:NaN,kurtosis:v?m4/v**2-3:NaN};},
- median_abs_deviation(data){const a=finite(data),m=[...a].sort((x,y)=>x-y),med=m.length%2?m[(m.length-1)/2]:(m[m.length/2-1]+m[m.length/2])/2,d=a.map(x=>Math.abs(x-med)).sort((x,y)=>x-y);return d.length%2?d[(d.length-1)/2]:(d[d.length/2-1]+d[d.length/2])/2;},
- percentileofscore(data,score){const a=finite(data);if(!a.length)return NaN;return 100*a.filter(x=>x<=score).length/a.length;},
- linregress(x,y){if(x.length!==y.length||x.length<2)throw new RangeError('linregress requires equal arrays of length >= 2');const a=finite(x),b=finite(y);if(a.length!==x.length||b.length!==y.length)throw new TypeError('inputs must be finite');const mx=mean(a),my=mean(b),ssx=a.reduce((s,v)=>s+(v-mx)**2,0),sxy=a.reduce((s,v,i)=>s+(v-mx)*(b[i]-my),0),slope=sxy/ssx,intercept=my-slope*mx,r=this.pearsonr(a,b).statistic;return {slope,intercept,rvalue:r,pvalue:NaN,stderr:Math.sqrt(Math.max(0,(1-r*r)*b.reduce((s,v)=>s+(v-my)**2,0)/(x.length-2)/ssx))};},
- zscore(data,{ddof=0}={}){const a=finite(data),m=mean(a),sd=Math.sqrt(variance(a,ddof));return a.map(x=>(x-m)/sd);},
- pearsonr(x,y){if(x.length!==y.length||x.length<2)throw new RangeError('pearsonr requires equal arrays of length >= 2');const a=finite(x),b=finite(y);if(a.length!==b.length||a.length!==x.length)throw new TypeError('inputs must contain finite values');const ma=mean(a),mb=mean(b),num=a.reduce((s,v,i)=>s+(v-ma)*(b[i]-mb),0),den=Math.sqrt(a.reduce((s,v)=>s+(v-ma)**2,0)*b.reduce((s,v)=>s+(v-mb)**2,0));return {statistic:num/den,pvalue:NaN};},
- spearmanr(x,y){const rank=a=>{const ids=a.map((v,i)=>i).sort((i,j)=>a[i]-a[j]),r=Array(a.length);ids.forEach((id,k)=>{let l=k,h=k;while(h+1<ids.length&&a[ids[h+1]]===a[id])h++;for(let j=l;j<=h;j++)r[ids[j]]=(l+h)/2+1;k=h;});return r;};return this.pearsonr(rank(Array.from(x)),rank(Array.from(y)));},
- ttest1samp(data,popmean=0){const a=finite(data),m=mean(a),sd=Math.sqrt(variance(a,1));return {statistic:(m-popmean)/(sd/Math.sqrt(a.length)),pvalue:NaN,df:a.length-1};},
- norm:{pdf:normalPDF,cdf:normalCDF,ppf(p){if(!(p>0&&p<1))throw new RangeError('p must be in (0,1)');let lo=-10,hi=10;for(let i=0;i<80;i++){const m=(lo+hi)/2;if(normalCDF(m)<p)lo=m;else hi=m;}return (lo+hi)/2;}}
+
+// ---- shared numeric helpers (allocation-light where possible) ----
+const toNumArr = (a) => {
+  if (ArrayBuffer.isView(a) && !(a instanceof DataView)) return Array.from(a, Number);
+  if (Array.isArray(a)) return a.map(Number);
+  return Array.from(a, Number);
+};
+const finite = (a) => {
+  const out = [];
+  const src = ArrayBuffer.isView(a) && !(a instanceof DataView) ? a : Array.from(a);
+  for (let i = 0; i < src.length; i++) {
+    const v = Number(src[i]);
+    if (Number.isFinite(v)) out.push(v);
+  }
+  return out;
+};
+const mean = (a) => {
+  const n = a.length;
+  if (!n) return NaN;
+  let s = 0;
+  for (let i = 0; i < n; i++) s += a[i];
+  return s / n;
+};
+const variance = (a, ddof = 0) => {
+  const n = a.length;
+  if (n <= ddof) return NaN;
+  const m = mean(a);
+  let s = 0;
+  for (let i = 0; i < n; i++) {
+    const d = a[i] - m;
+    s += d * d;
+  }
+  return s / (n - ddof);
+};
+const std = (a, ddof = 0) => Math.sqrt(variance(a, ddof));
+const sum = (a) => {
+  let s = 0;
+  for (let i = 0; i < a.length; i++) s += a[i];
+  return s;
+};
+const dot = (a, b) => {
+  let s = 0;
+  const n = Math.min(a.length, b.length);
+  for (let i = 0; i < n; i++) s += a[i] * b[i];
+  return s;
+};
+const erf = (x) => {
+  const s = x < 0 ? -1 : 1;
+  const a = Math.abs(x);
+  const t = 1 / (1 + 0.3275911 * a);
+  return s * (1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-a * a));
+};
+const normalCDF = (x) => 0.5 * (1 + erf(x / Math.SQRT2));
+const normalPDF = (x) => Math.exp(-0.5 * x * x) / Math.sqrt(2 * Math.PI);
+/** Approximate inverse normal CDF (Acklam / Beasley-Springer style). */
+const normalPPF = (p) => {
+  if (p <= 0) return -Infinity;
+  if (p >= 1) return Infinity;
+  if (p === 0.5) return 0;
+  const a = [
+    -3.969683028665376e1, 2.209460984245205e2, -2.759285104469687e2,
+    1.383577459334453e2, -3.066479806614716e1, 2.506628277459239e0
+  ];
+  const b = [
+    -5.447609879822406e1, 1.615858368580409e2, -1.556989798598866e2,
+    6.680131188771972e1, -1.328068155288572e1
+  ];
+  const c = [
+    -7.784894002430293e-3, -3.223964580411365e-1, -2.400758277161838e0,
+    -2.549732539343734e0, 4.374664141464968e0, 2.938163982698783e0
+  ];
+  const d = [
+    7.784695709041462e-3, 3.224671290700398e-1, 2.445134137142996e0,
+    3.754408661907416e0
+  ];
+  const plow = 0.02425;
+  const phigh = 1 - plow;
+  let q, r;
+  if (p < plow) {
+    q = Math.sqrt(-2 * Math.log(p));
+    return (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) /
+      ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1);
+  }
+  if (p > phigh) {
+    q = Math.sqrt(-2 * Math.log(1 - p));
+    return -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) /
+      ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1);
+  }
+  q = p - 0.5;
+  r = q * q;
+  return (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q /
+    (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1);
+};
+const rankdata = (a, method = 'average') => {
+  const n = a.length;
+  const idx = Array.from({ length: n }, (_, i) => i);
+  idx.sort((i, j) => a[i] - a[j] || i - j);
+  const ranks = new Float64Array(n);
+  let i = 0;
+  while (i < n) {
+    let j = i + 1;
+    while (j < n && a[idx[j]] === a[idx[i]]) j++;
+    let r;
+    if (method === 'average') r = (i + 1 + j) / 2;
+    else if (method === 'min') r = i + 1;
+    else if (method === 'max') r = j;
+    else r = i + 1;
+    for (let k = i; k < j; k++) ranks[idx[k]] = r;
+    i = j;
+  }
+  return ranks;
+};
+
+// ---- stats ----
+export const stats = Object.freeze({
+  describe(data) {
+    const a = finite(data).sort((x, y) => x - y);
+    if (!a.length) return { n: 0, min: NaN, max: NaN, mean: NaN, variance: NaN, skewness: NaN, kurtosis: NaN };
+    const m = mean(a);
+    const v = variance(a);
+    const sd = Math.sqrt(v);
+    let m3 = 0, m4 = 0;
+    for (let i = 0; i < a.length; i++) {
+      const d = a[i] - m;
+      const d2 = d * d;
+      m3 += d2 * d;
+      m4 += d2 * d2;
+    }
+    m3 /= a.length;
+    m4 /= a.length;
+    return {
+      n: a.length,
+      min: a[0],
+      max: a[a.length - 1],
+      mean: m,
+      variance: v,
+      skewness: sd ? m3 / (sd * sd * sd) : NaN,
+      kurtosis: v ? m4 / (v * v) - 3 : NaN
+    };
+  },
+  median_abs_deviation(data, { center = null, scale = 1 } = {}) {
+    const a = finite(data);
+    if (!a.length) return NaN;
+    const sorted = a.slice().sort((x, y) => x - y);
+    const med = center != null ? center :
+      (sorted.length % 2 ? sorted[(sorted.length - 1) / 2] : (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2);
+    const d = a.map((x) => Math.abs(x - med)).sort((x, y) => x - y);
+    const mad = d.length % 2 ? d[(d.length - 1) / 2] : (d[d.length / 2 - 1] + d[d.length / 2]) / 2;
+    return mad * scale;
+  },
+  percentileofscore(data, score, { kind = 'rank' } = {}) {
+    const a = finite(data);
+    if (!a.length) return NaN;
+    let nle = 0, nlt = 0;
+    for (let i = 0; i < a.length; i++) {
+      if (a[i] < score) { nlt++; nle++; }
+      else if (a[i] === score) nle++;
+    }
+    if (kind === 'strict') return 100 * nlt / a.length;
+    if (kind === 'weak') return 100 * nle / a.length;
+    return 100 * (nlt + (nle - nlt) * 0.5) / a.length;
+  },
+  linregress(x, y) {
+    if (x.length !== y.length || x.length < 2) throw new RangeError('linregress requires equal arrays of length >= 2');
+    const a = finite(x);
+    const b = finite(y);
+    if (a.length !== x.length || b.length !== y.length) throw new TypeError('inputs must be finite');
+    const mx = mean(a), my = mean(b);
+    let ssx = 0, sxy = 0, ssy = 0;
+    for (let i = 0; i < a.length; i++) {
+      const dx = a[i] - mx, dy = b[i] - my;
+      ssx += dx * dx;
+      sxy += dx * dy;
+      ssy += dy * dy;
+    }
+    const slope = sxy / ssx;
+    const intercept = my - slope * mx;
+    const r = ssx && ssy ? sxy / Math.sqrt(ssx * ssy) : NaN;
+    const df = a.length - 2;
+    const stderr = df > 0 && ssx ? Math.sqrt(Math.max(0, (1 - r * r) * ssy / df / ssx)) : NaN;
+    let pvalue = NaN;
+    if (Number.isFinite(r) && df > 0) {
+      const t = r * Math.sqrt(df / Math.max(1e-15, 1 - r * r));
+      pvalue = 2 * (1 - normalCDF(Math.abs(t)));
+    }
+    return { slope, intercept, rvalue: r, pvalue, stderr };
+  },
+  zscore(data, { ddof = 0 } = {}) {
+    const a = finite(data);
+    const m = mean(a);
+    const sd = std(a, ddof);
+    if (!sd) return a.map(() => NaN);
+    return a.map((x) => (x - m) / sd);
+  },
+  pearsonr(x, y) {
+    if (x.length !== y.length || x.length < 2) throw new RangeError('pearsonr requires equal arrays of length >= 2');
+    const a = finite(x);
+    const b = finite(y);
+    if (a.length !== b.length || a.length !== x.length) throw new TypeError('inputs must be finite and pairwise complete');
+    const mx = mean(a), my = mean(b);
+    let num = 0, dx2 = 0, dy2 = 0;
+    for (let i = 0; i < a.length; i++) {
+      const dx = a[i] - mx, dy = b[i] - my;
+      num += dx * dy;
+      dx2 += dx * dx;
+      dy2 += dy * dy;
+    }
+    const statistic = dx2 && dy2 ? num / Math.sqrt(dx2 * dy2) : NaN;
+    const n = a.length;
+    let pvalue = NaN;
+    if (Number.isFinite(statistic) && n > 2) {
+      const t = statistic * Math.sqrt((n - 2) / Math.max(1e-15, 1 - statistic * statistic));
+      pvalue = 2 * (1 - normalCDF(Math.abs(t)));
+    }
+    return { statistic, pvalue };
+  },
+  spearmanr(x, y) {
+    if (x.length !== y.length || x.length < 2) throw new RangeError('spearmanr requires equal arrays of length >= 2');
+    const a = toNumArr(x), b = toNumArr(y);
+    const rx = rankdata(a), ry = rankdata(b);
+    return this.pearsonr(rx, ry);
+  },
+  kendalltau(x, y) {
+    if (x.length !== y.length || x.length < 2) throw new RangeError('kendalltau requires equal arrays of length >= 2');
+    const a = toNumArr(x), b = toNumArr(y);
+    const n = a.length;
+    let concordant = 0, discordant = 0;
+    for (let i = 0; i < n - 1; i++) {
+      for (let j = i + 1; j < n; j++) {
+        const dx = a[i] - a[j], dy = b[i] - b[j];
+        const p = dx * dy;
+        if (p > 0) concordant++;
+        else if (p < 0) discordant++;
+      }
+    }
+    const total = n * (n - 1) / 2;
+    const statistic = total ? (concordant - discordant) / total : NaN;
+    return { statistic, pvalue: NaN };
+  },
+  ttest_1samp(a, popmean) {
+    const x = finite(a);
+    const n = x.length;
+    if (n < 2) throw new RangeError('ttest_1samp needs at least 2 observations');
+    const m = mean(x);
+    const s = std(x, 1);
+    const se = s / Math.sqrt(n);
+    const statistic = se ? (m - popmean) / se : NaN;
+    const pvalue = Number.isFinite(statistic) ? 2 * (1 - normalCDF(Math.abs(statistic))) : NaN;
+    return { statistic, pvalue };
+  },
+  ttest_ind(a, b, { equal_var = true } = {}) {
+    const x = finite(a), y = finite(b);
+    if (x.length < 2 || y.length < 2) throw new RangeError('ttest_ind needs at least 2 observations per sample');
+    const mx = mean(x), my = mean(y);
+    const vx = variance(x, 1), vy = variance(y, 1);
+    let se, df;
+    if (equal_var) {
+      const sp2 = ((x.length - 1) * vx + (y.length - 1) * vy) / (x.length + y.length - 2);
+      se = Math.sqrt(sp2 * (1 / x.length + 1 / y.length));
+      df = x.length + y.length - 2;
+    } else {
+      se = Math.sqrt(vx / x.length + vy / y.length);
+      const num = (vx / x.length + vy / y.length) ** 2;
+      const den = (vx / x.length) ** 2 / (x.length - 1) + (vy / y.length) ** 2 / (y.length - 1);
+      df = num / den;
+    }
+    const statistic = se ? (mx - my) / se : NaN;
+    const pvalue = Number.isFinite(statistic) ? 2 * (1 - normalCDF(Math.abs(statistic))) : NaN;
+    return { statistic, pvalue, df };
+  },
+  chisquare(f_obs, f_exp = null) {
+    const obs = toNumArr(f_obs);
+    const exp = f_exp == null
+      ? (() => { const t = sum(obs); const e = t / obs.length; return obs.map(() => e); })()
+      : toNumArr(f_exp);
+    if (obs.length !== exp.length) throw new RangeError('f_obs and f_exp must have same length');
+    let statistic = 0;
+    for (let i = 0; i < obs.length; i++) {
+      if (exp[i] <= 0) throw new RangeError('expected frequencies must be positive');
+      const d = obs[i] - exp[i];
+      statistic += (d * d) / exp[i];
+    }
+    return { statistic, pvalue: NaN };
+  },
+  rankdata(a, { method = 'average' } = {}) {
+    return Array.from(rankdata(toNumArr(a), method));
+  },
+  norm: Object.freeze({
+    cdf: normalCDF,
+    pdf: normalPDF,
+    ppf: normalPPF,
+    sf: (x) => 1 - normalCDF(x),
+    isf: (p) => normalPPF(1 - p)
+  }),
+  trim_mean(a, proportiontocut = 0.1) {
+    const x = finite(a).sort((u, v) => u - v);
+    const n = x.length;
+    if (!n) return NaN;
+    const k = Math.floor(n * proportiontocut);
+    if (2 * k >= n) return mean(x);
+    let s = 0;
+    for (let i = k; i < n - k; i++) s += x[i];
+    return s / (n - 2 * k);
+  },
+  gmean(a) {
+    const x = finite(a).filter((v) => v > 0);
+    if (!x.length) return NaN;
+    let s = 0;
+    for (let i = 0; i < x.length; i++) s += Math.log(x[i]);
+    return Math.exp(s / x.length);
+  },
+  hmean(a) {
+    const x = finite(a).filter((v) => v > 0);
+    if (!x.length) return NaN;
+    let s = 0;
+    for (let i = 0; i < x.length; i++) s += 1 / x[i];
+    return x.length / s;
+  },
+  mode(a) {
+    const x = finite(a);
+    if (!x.length) return { mode: NaN, count: 0 };
+    const freq = new Map();
+    let best = x[0], bestC = 0;
+    for (const v of x) {
+      const c = (freq.get(v) || 0) + 1;
+      freq.set(v, c);
+      if (c > bestC) { bestC = c; best = v; }
+    }
+    return { mode: best, count: bestC };
+  },
+  iqr(a) {
+    const x = finite(a).sort((u, v) => u - v);
+    if (x.length < 2) return NaN;
+    const q = (p) => {
+      const pos = (x.length - 1) * p;
+      const lo = Math.floor(pos), hi = Math.ceil(pos);
+      if (lo === hi) return x[lo];
+      return x[lo] * (hi - pos) + x[hi] * (pos - lo);
+    };
+    return q(0.75) - q(0.25);
+  }
 });
-export const linalg=Object.freeze({...npLinalg,
- norm:(a,ord=2)=>npLinalg.norm(a,ord),
- lstsq(A,b){const x=asarray(A),y=asarray(b);if(x.ndim!==2||y.ndim!==1||x.shape[0]!==y.size)throw new RangeError('lstsq shape mismatch');const m=x.shape[0],n=x.shape[1],ata=Array.from({length:n},(_,i)=>Array.from({length:n},(_,j)=>{let s=0;for(let k=0;k<m;k++)s+=x.get(k,i)*x.get(k,j);return s;})),atb=Array.from({length:n},(_,i)=>{let s=0;for(let k=0;k<m;k++)s+=x.get(k,i)*y.get(k);return s;});const solution=npLinalg.solve(ata,atb);return {x:solution,residuals:[],rank:n,singularValues:[]};},
- eigvals(A){const x=asarray(A);if(x.ndim!==2||x.shape[0]!==x.shape[1])throw new RangeError('eigvals requires square matrix');const n=x.shape[0];if(n===1)return [x.get(0,0)];if(n===2){const a=x.get(0,0),b=x.get(0,1),c=x.get(1,0),d=x.get(1,1),tr=a+d,disc=(tr*tr-4*(a*d-b*c));return disc>=0?[(tr+Math.sqrt(disc))/2,(tr-Math.sqrt(disc))/2]:[{real:tr/2,imag:Math.sqrt(-disc)/2},{real:tr/2,imag:-Math.sqrt(-disc)/2}];}throw new RangeError('eigvals currently supports matrices up to 2x2');}
+
+// ---- linalg ----
+export const linalg = Object.freeze({
+  norm(a, ord = null) {
+    const arr = asarray(a);
+    const flat = arr.data ?? toNumArr(a);
+    const vals = Array.from(flat);
+    if (ord == null || ord === 2) {
+      let s = 0;
+      for (let i = 0; i < vals.length; i++) s += vals[i] * vals[i];
+      return Math.sqrt(s);
+    }
+    if (ord === 1) return vals.reduce((s, v) => s + Math.abs(v), 0);
+    if (ord === Infinity) return Math.max(...vals.map(Math.abs));
+    if (ord === -Infinity) return Math.min(...vals.map(Math.abs));
+    if (typeof npLinalg?.norm === 'function') return npLinalg.norm(a, ord);
+    return NaN;
+  },
+  lstsq(a, b) {
+    if (typeof npLinalg?.lstsq === 'function') return npLinalg.lstsq(a, b);
+    throw new Error('lstsq requires advanced linalg backend');
+  },
+  inv(a) {
+    if (typeof npLinalg?.inv === 'function') return npLinalg.inv(a);
+    throw new Error('inv requires advanced linalg backend');
+  },
+  det(a) {
+    if (typeof npLinalg?.det === 'function') return npLinalg.det(a);
+    throw new Error('det requires advanced linalg backend');
+  },
+  solve(a, b) {
+    if (typeof npLinalg?.solve === 'function') return npLinalg.solve(a, b);
+    throw new Error('solve requires advanced linalg backend');
+  },
+  eigvals(a) {
+    if (typeof npLinalg?.eigvals === 'function') return npLinalg.eigvals(a);
+    throw new Error('eigvals requires advanced linalg backend');
+  }
 });
-export const integrate=Object.freeze({
- trapezoid(y,x=null,dx=1){if(y.length<2)return 0;let s=0;for(let i=1;i<y.length;i++)s+=(Number(y[i])+Number(y[i-1]))*(x?(Number(x[i])-Number(x[i-1])):dx)/2;return s;},
- cumulative_trapezoid(y,x=null,dx=1,{initial=null}={}){const out=[];let acc=0;if(initial!==null)out.push(initial);for(let i=1;i<y.length;i++){acc+=(Number(y[i])+Number(y[i-1]))*(x?Number(x[i])-Number(x[i-1]):dx)/2;out.push(acc);}return out;},
- simpson(y,{dx=1}={}){if(y.length<2)return 0;if(y.length===2)return (y[0]+y[1])*dx/2;let n=y.length-1;if(n%2)n--;let s=Number(y[0])+Number(y[n]);for(let i=1;i<n;i++)s+=(i%2?4:2)*Number(y[i]);return s*dx/3+(n<y.length-1?(Number(y[n])+Number(y[n+1]))*dx/2:0);},
- quad(fn,a,b,{eps=1e-8,maxDepth=20}={}){const f=(x)=>Number(fn(x));const recurse=(l,r,fl,fm,fr,whole,depth)=>{const m=(l+r)/2,lm=(l+m)/2,rm=(m+r)/2,flm=f(lm),frm=f(rm),left=(m-l)*(fl+4*flm+fm)/6,right=(r-m)*(fm+4*frm+fr)/6;if(depth<=0||Math.abs(left+right-whole)<=15*eps)return left+right+(left+right-whole)/15;return recurse(l,m,fl,flm,fm,left,depth-1)+recurse(m,r,fm,frm,fr,right,depth-1);};const m=(a+b)/2,fa=f(a),fm=f(m),fb=f(b);return recurse(a,b,fa,fm,fb,(b-a)*(fa+4*fm+fb)/6,maxDepth);}
+
+// ---- integrate ----
+export const integrate = Object.freeze({
+  trapezoid(y, x = null, dx = 1) {
+    const yy = toNumArr(y);
+    if (yy.length < 2) return 0;
+    if (x != null) {
+      const xx = toNumArr(x);
+      if (xx.length !== yy.length) throw new RangeError('x and y must have same length');
+      let s = 0;
+      for (let i = 1; i < yy.length; i++) s += (yy[i] + yy[i - 1]) * (xx[i] - xx[i - 1]) * 0.5;
+      return s;
+    }
+    let s = 0;
+    for (let i = 1; i < yy.length; i++) s += (yy[i] + yy[i - 1]) * 0.5;
+    return s * dx;
+  },
+  cumulative_trapezoid(y, x = null, dx = 1, { initial = null } = {}) {
+    const yy = toNumArr(y);
+    const out = [];
+    if (initial != null) out.push(initial);
+    let acc = 0;
+    if (x != null) {
+      const xx = toNumArr(x);
+      for (let i = 1; i < yy.length; i++) {
+        acc += (yy[i] + yy[i - 1]) * (xx[i] - xx[i - 1]) * 0.5;
+        out.push(acc);
+      }
+    } else {
+      for (let i = 1; i < yy.length; i++) {
+        acc += (yy[i] + yy[i - 1]) * 0.5 * dx;
+        out.push(acc);
+      }
+    }
+    return out;
+  },
+  simpson(y, x = null, dx = 1) {
+    const yy = toNumArr(y);
+    const n = yy.length;
+    if (n < 2) return 0;
+    if (n === 2) return this.trapezoid(yy, x, dx);
+    if (x != null) return this.trapezoid(yy, x);
+    // Composite Simpson; if odd number of intervals, trap last segment
+    const evenN = n % 2 === 0 ? n - 1 : n;
+    let s = yy[0] + yy[evenN - 1];
+    for (let i = 1; i < evenN - 1; i++) s += (i % 2 === 0 ? 2 : 4) * yy[i];
+    let result = (dx / 3) * s;
+    if (evenN < n) result += (yy[n - 1] + yy[n - 2]) * 0.5 * dx;
+    return result;
+  },
+  quad(fn, a, b, { epsabs = 1.49e-8, limit = 50 } = {}) {
+    const simpson = (f, lo, hi) => {
+      const mid = (lo + hi) / 2;
+      return ((hi - lo) / 6) * (f(lo) + 4 * f(mid) + f(hi));
+    };
+    const adapt = (f, lo, hi, tol, whole, depth) => {
+      const mid = (lo + hi) / 2;
+      const left = simpson(f, lo, mid);
+      const right = simpson(f, mid, hi);
+      if (depth <= 0 || Math.abs(left + right - whole) <= 15 * tol) {
+        return left + right + (left + right - whole) / 15;
+      }
+      return adapt(f, lo, mid, tol / 2, left, depth - 1) + adapt(f, mid, hi, tol / 2, right, depth - 1);
+    };
+    const whole = simpson(fn, a, b);
+    return { value: adapt(fn, a, b, epsabs, whole, limit), abserr: epsabs };
+  }
 });
-export const optimize=Object.freeze({
- minimize(fn,x0,{learningRate=0.01,maxIter=1000,tol=1e-8}={}){let x=Array.from(x0,Number),value=fn(x);for(let it=0;it<maxIter;it++){const g=x.map((_,i)=>{const h=1e-6*(1+Math.abs(x[i])),p=x.slice(),m=x.slice();p[i]+=h;m[i]-=h;return (fn(p)-fn(m))/(2*h);});const norm=Math.sqrt(g.reduce((s,v)=>s+v*v,0));if(norm<tol)return {x,fun:value,nit:it,success:true,message:'gradient tolerance reached'};let step=learningRate,accepted=false;for(let j=0;j<24;j++){const next=x.map((v,i)=>v-step*g[i]),nv=fn(next);if(nv<value){x=next;value=nv;accepted=true;break;}step*=0.5;}if(!accepted)break;}return {x,fun:value,nit:maxIter,success:false,message:'line search stopped'};},
- minimize_scalar(fn,{bracket=[-1,1],bounds=null,method='bounded',xatol=1e-8,maxIter=500}={}){let [a,b]=bounds??bracket;if(!(a<b))throw new RangeError('expected lower bound < upper bound');const gr=(Math.sqrt(5)-1)/2;let c=b-gr*(b-a),d=a+gr*(b-a),fc=fn(c),fd=fn(d),i=0;for(;i<maxIter&&Math.abs(b-a)>xatol;i++){if(fc<fd){b=d;d=c;fd=fc;c=b-gr*(b-a);fc=fn(c);}else{a=c;c=d;fc=fd;d=a+gr*(b-a);fd=fn(d);}}const x=(a+b)/2;return {x,fun:fn(x),nit:i,success:i<maxIter,message:'bounded search completed'};},
- brentq(fn,a,b,{xtol=1e-12,maxIter=100}={}){let fa=fn(a),fb=fn(b);if(fa*fb>0)throw new RangeError('root must be bracketed');for(let i=0;i<maxIter;i++){const m=(a+b)/2,fm=fn(m);if(Math.abs(fm)<xtol||Math.abs(b-a)<xtol)return m;if(fa*fm<=0){b=m;fb=fm;}else{a=m;fa=fm;}}return (a+b)/2;},
- root(fn,x0,{tol=1e-8,maxIter=100}={}){let x=Number(x0);for(let i=0;i<maxIter;i++){const y=fn(x);if(Math.abs(y)<tol)return {x,success:true,nit:i};const h=1e-6*(1+Math.abs(x)),d=(fn(x+h)-fn(x-h))/(2*h);if(!Number.isFinite(d)||d===0)break;x-=y/d;}return {x,success:false,nit:maxIter};}
+
+// ---- optimize ----
+export const optimize = Object.freeze({
+  minimize(fn, x0, { method = 'nelder-mead', tol = 1e-8, maxIter = 500, learningRate = 0.1 } = {}) {
+    if (method === 'gradient' || method === 'gd') {
+      let x = toNumArr(x0);
+      let value = fn(x);
+      for (let it = 0; it < maxIter; it++) {
+        const g = x.map((v, i) => {
+          const h = 1e-6 * (1 + Math.abs(v));
+          const xp = x.slice(); xp[i] = v + h;
+          const xm = x.slice(); xm[i] = v - h;
+          return (fn(xp) - fn(xm)) / (2 * h);
+        });
+        const gnorm = Math.sqrt(g.reduce((s, v) => s + v * v, 0));
+        if (gnorm < tol) return { x, fun: value, nit: it, success: true, message: 'gradient tolerance reached' };
+        let step = learningRate, accepted = false;
+        for (let j = 0; j < 24; j++) {
+          const next = x.map((v, i) => v - step * g[i]);
+          const nv = fn(next);
+          if (nv < value) { x = next; value = nv; accepted = true; break; }
+          step *= 0.5;
+        }
+        if (!accepted) break;
+      }
+      return { x, fun: value, nit: maxIter, success: false, message: 'line search stopped' };
+    }
+    // Nelder-Mead
+    const n = Array.isArray(x0) ? x0.length : 1;
+    let simplex = [];
+    const xStart = toNumArr(x0);
+    simplex.push(xStart.slice());
+    for (let i = 0; i < n; i++) {
+      const p = xStart.slice();
+      p[i] = p[i] + (p[i] === 0 ? 0.00025 : 0.05 * Math.abs(p[i]));
+      simplex.push(p);
+    }
+    const vals = simplex.map(fn);
+    const alpha = 1, gamma = 2, rho = 0.5, sigma = 0.5;
+    let it = 0;
+    for (; it < maxIter; it++) {
+      const order = vals.map((v, i) => [v, i]).sort((a, b) => a[0] - b[0]).map((p) => p[1]);
+      simplex = order.map((i) => simplex[i]);
+      vals.sort((a, b) => a - b);
+      const centroid = new Array(n).fill(0);
+      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) centroid[j] += simplex[i][j];
+      for (let j = 0; j < n; j++) centroid[j] /= n;
+      if (Math.abs(vals[n] - vals[0]) < tol) break;
+      const worst = simplex[n];
+      const reflected = centroid.map((c, j) => c + alpha * (c - worst[j]));
+      const fr = fn(reflected);
+      if (fr >= vals[0] && fr < vals[n - 1]) {
+        simplex[n] = reflected; vals[n] = fr; continue;
+      }
+      if (fr < vals[0]) {
+        const expanded = centroid.map((c, j) => c + gamma * (reflected[j] - c));
+        const fe = fn(expanded);
+        if (fe < fr) { simplex[n] = expanded; vals[n] = fe; }
+        else { simplex[n] = reflected; vals[n] = fr; }
+        continue;
+      }
+      const contracted = centroid.map((c, j) => c + rho * (worst[j] - c));
+      const fc = fn(contracted);
+      if (fc < vals[n]) { simplex[n] = contracted; vals[n] = fc; continue; }
+      for (let i = 1; i <= n; i++) {
+        simplex[i] = simplex[0].map((v, j) => v + sigma * (simplex[i][j] - v));
+        vals[i] = fn(simplex[i]);
+      }
+    }
+    const bestIdx = vals.indexOf(Math.min(...vals));
+    return { x: simplex[bestIdx], fun: vals[bestIdx], nit: it, success: it < maxIter, message: 'nelder-mead completed' };
+  },
+  minimize_scalar(fn, { bracket = [-1, 1], bounds = null, method = 'bounded', xatol = 1e-8, maxIter = 500 } = {}) {
+    let [a, b] = bounds ?? bracket;
+    if (!(a < b)) throw new RangeError('expected lower bound < upper bound');
+    const gr = (Math.sqrt(5) - 1) / 2;
+    let c = b - gr * (b - a), d = a + gr * (b - a), fc = fn(c), fd = fn(d), i = 0;
+    for (; i < maxIter && Math.abs(b - a) > xatol; i++) {
+      if (fc < fd) { b = d; d = c; fd = fc; c = b - gr * (b - a); fc = fn(c); }
+      else { a = c; c = d; fc = fd; d = a + gr * (b - a); fd = fn(d); }
+    }
+    const x = (a + b) / 2;
+    return { x, fun: fn(x), nit: i, success: i < maxIter, message: 'bounded search completed' };
+  },
+  brentq(fn, a, b, { xtol = 1e-12, maxIter = 100 } = {}) {
+    let fa = fn(a), fb = fn(b);
+    if (fa * fb > 0) throw new RangeError('root must be bracketed');
+    for (let i = 0; i < maxIter; i++) {
+      const m = (a + b) / 2, fm = fn(m);
+      if (Math.abs(fm) < xtol || Math.abs(b - a) < xtol) return m;
+      if (fa * fm <= 0) { b = m; fb = fm; }
+      else { a = m; fa = fm; }
+    }
+    return (a + b) / 2;
+  },
+  root(fn, x0, { tol = 1e-8, maxIter = 100 } = {}) {
+    let x = Number(x0);
+    for (let i = 0; i < maxIter; i++) {
+      const y = fn(x);
+      if (Math.abs(y) < tol) return { x, success: true, nit: i };
+      const h = 1e-6 * (1 + Math.abs(x));
+      const d = (fn(x + h) - fn(x - h)) / (2 * h);
+      if (!Number.isFinite(d) || d === 0) break;
+      x -= y / d;
+    }
+    return { x, success: false, nit: maxIter };
+  },
+  curve_fit(f, xdata, ydata, p0, { maxIter = 100, tol = 1e-8 } = {}) {
+    let p = toNumArr(p0);
+    const x = toNumArr(xdata), y = toNumArr(ydata);
+    const m = x.length, n = p.length;
+    if (m !== y.length) throw new RangeError('xdata and ydata length mismatch');
+    let lambda = 1e-3;
+    for (let it = 0; it < maxIter; it++) {
+      const residual = new Float64Array(m);
+      let cost = 0;
+      for (let i = 0; i < m; i++) {
+        residual[i] = y[i] - f(x[i], ...p);
+        cost += residual[i] * residual[i];
+      }
+      const J = Array.from({ length: m }, () => new Float64Array(n));
+      for (let j = 0; j < n; j++) {
+        const h = 1e-6 * (1 + Math.abs(p[j]));
+        const pp = p.slice(); pp[j] += h;
+        for (let i = 0; i < m; i++) J[i][j] = (f(x[i], ...pp) - (y[i] - residual[i])) / h;
+      }
+      const A = Array.from({ length: n }, () => new Float64Array(n));
+      const g = new Float64Array(n);
+      for (let i = 0; i < m; i++) {
+        for (let j = 0; j < n; j++) {
+          g[j] += J[i][j] * residual[i];
+          for (let k = 0; k < n; k++) A[j][k] += J[i][j] * J[i][k];
+        }
+      }
+      for (let j = 0; j < n; j++) A[j][j] += lambda;
+      const aug = A.map((row, j) => [...row, g[j]]);
+      for (let col = 0; col < n; col++) {
+        let piv = col;
+        for (let r = col + 1; r < n; r++) if (Math.abs(aug[r][col]) > Math.abs(aug[piv][col])) piv = r;
+        [aug[col], aug[piv]] = [aug[piv], aug[col]];
+        const div = aug[col][col] || 1e-15;
+        for (let c = col; c <= n; c++) aug[col][c] /= div;
+        for (let r = 0; r < n; r++) {
+          if (r === col) continue;
+          const fct = aug[r][col];
+          for (let c = col; c <= n; c++) aug[r][c] -= fct * aug[col][c];
+        }
+      }
+      const dp = aug.map((row) => row[n]);
+      const pnew = p.map((v, i) => v + dp[i]);
+      let costNew = 0;
+      for (let i = 0; i < m; i++) {
+        const r = y[i] - f(x[i], ...pnew);
+        costNew += r * r;
+      }
+      if (costNew < cost) {
+        p = pnew;
+        lambda *= 0.5;
+        if (Math.sqrt(dp.reduce((s, v) => s + v * v, 0)) < tol) {
+          return { p, success: true, cost: costNew, nit: it };
+        }
+      } else {
+        lambda *= 2;
+      }
+    }
+    return { p, success: false, cost: null, nit: maxIter };
+  }
 });
-export const interpolate=Object.freeze({
- interp1d(x,y,{kind='linear',fillValue=NaN}={}){if(x.length!==y.length||x.length<2)throw new RangeError('interp1d requires equal arrays with at least two points');const pairs=Array.from(x,(v,i)=>[Number(v),Number(y[i])]).sort((a,b)=>a[0]-b[0]);return q=>{q=Number(q);if(q<pairs[0][0]||q>pairs.at(-1)[0])return fillValue;let i=1;while(i<pairs.length&&pairs[i][0]<q)i++;const [x0,y0]=pairs[i-1],[x1,y1]=pairs[i];if(kind==='nearest')return q-x0<=x1-q?y0:y1;return y0+(y1-y0)*(q-x0)/(x1-x0);};}
+
+// ---- interpolate ----
+export const interpolate = Object.freeze({
+  interp1d(x, y, { kind = 'linear', fillValue = NaN, bounds_error = false } = {}) {
+    if (x.length !== y.length || x.length < 2) throw new RangeError('interp1d requires equal arrays with at least two points');
+    const pairs = Array.from(x, (v, i) => [Number(v), Number(y[i])]).sort((a, b) => a[0] - b[0]);
+    return (q) => {
+      q = Number(q);
+      if (q < pairs[0][0] || q > pairs[pairs.length - 1][0]) {
+        if (bounds_error) throw new RangeError('value outside interpolation range');
+        return fillValue;
+      }
+      let i = 1;
+      while (i < pairs.length && pairs[i][0] < q) i++;
+      const [x0, y0] = pairs[i - 1], [x1, y1] = pairs[i];
+      if (kind === 'nearest') return q - x0 <= x1 - q ? y0 : y1;
+      if (kind === 'previous') return y0;
+      if (kind === 'next') return y1;
+      return y0 + (y1 - y0) * (q - x0) / (x1 - x0);
+    };
+  },
+  lagrange(x, y) {
+    const xx = toNumArr(x), yy = toNumArr(y);
+    if (xx.length !== yy.length) throw new RangeError('x and y length mismatch');
+    const n = xx.length;
+    return (t) => {
+      let s = 0;
+      for (let i = 0; i < n; i++) {
+        let term = yy[i];
+        for (let j = 0; j < n; j++) {
+          if (i === j) continue;
+          term *= (t - xx[j]) / (xx[i] - xx[j]);
+        }
+        s += term;
+      }
+      return s;
+    };
+  }
 });
-export const special=Object.freeze({erf,erfc:x=>1-erf(x),gamma(z){const p=[676.5203681218851,-1259.1392167224028,771.3234287776531,-176.6150291621406,12.507343278686905,-0.13857109526572012,9.984369578019572e-6,1.5056327351493116e-7];if(z<0.5)return Math.PI/(Math.sin(Math.PI*z)*this.gamma(1-z));z-=1;let x=0.9999999999998099;for(let i=0;i<p.length;i++)x+=p[i]/(z+i+1);const t=z+p.length-0.5;return Math.sqrt(2*Math.PI)*t**(z+0.5)*Math.exp(-t)*x;}});
-export const scipy=Object.freeze({stats,linalg,integrate,optimize,interpolate,special});
+
+// ---- signal ----
+export const signal = Object.freeze({
+  convolve(a, v, { mode = 'full' } = {}) {
+    const x = toNumArr(a), h = toNumArr(v);
+    const n = x.length, m = h.length;
+    const outLen = mode === 'valid' ? Math.max(n - m + 1, 0) : mode === 'same' ? n : n + m - 1;
+    const full = new Float64Array(n + m - 1);
+    for (let i = 0; i < n; i++) {
+      for (let j = 0; j < m; j++) full[i + j] += x[i] * h[j];
+    }
+    if (mode === 'full') return Array.from(full);
+    if (mode === 'same') {
+      const start = Math.floor((m - 1) / 2);
+      return Array.from(full.subarray(start, start + n));
+    }
+    const start = m - 1;
+    return Array.from(full.subarray(start, start + outLen));
+  },
+  correlate(a, v, { mode = 'full' } = {}) {
+    const rev = toNumArr(v).slice().reverse();
+    return this.convolve(a, rev, { mode });
+  },
+  detrend(data, { type = 'linear' } = {}) {
+    const y = toNumArr(data);
+    const n = y.length;
+    if (type === 'constant') {
+      const m = mean(y);
+      return y.map((v) => v - m);
+    }
+    const x = Array.from({ length: n }, (_, i) => i);
+    const { slope, intercept } = stats.linregress(x, y);
+    return y.map((v, i) => v - (slope * i + intercept));
+  }
+});
+
+// ---- spatial.distance ----
+export const spatial = Object.freeze({
+  distance: Object.freeze({
+    euclidean(u, v) {
+      const a = toNumArr(u), b = toNumArr(v);
+      let s = 0;
+      for (let i = 0; i < a.length; i++) { const d = a[i] - b[i]; s += d * d; }
+      return Math.sqrt(s);
+    },
+    cosine(u, v) {
+      const a = toNumArr(u), b = toNumArr(v);
+      const num = dot(a, b);
+      const den = Math.sqrt(dot(a, a) * dot(b, b));
+      return den ? 1 - num / den : 0;
+    },
+    cityblock(u, v) {
+      const a = toNumArr(u), b = toNumArr(v);
+      let s = 0;
+      for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]);
+      return s;
+    },
+    chebyshev(u, v) {
+      const a = toNumArr(u), b = toNumArr(v);
+      let m = 0;
+      for (let i = 0; i < a.length; i++) m = Math.max(m, Math.abs(a[i] - b[i]));
+      return m;
+    },
+    hamming(u, v) {
+      const a = toNumArr(u), b = toNumArr(v);
+      let d = 0;
+      for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) d++;
+      return a.length ? d / a.length : 0;
+    },
+    pdist(X, metric = 'euclidean') {
+      const rows = Array.isArray(X[0]) ? X.map(toNumArr) : (() => { throw new TypeError('pdist expects 2-D array'); })();
+      const fn = this[metric] || this.euclidean;
+      const n = rows.length;
+      const out = [];
+      for (let i = 0; i < n - 1; i++) for (let j = i + 1; j < n; j++) out.push(fn.call(this, rows[i], rows[j]));
+      return out;
+    }
+  })
+});
+
+// ---- special ----
+export const special = Object.freeze({
+  erf,
+  erfc: (x) => 1 - erf(x),
+  gamma(z) {
+    const p = [676.5203681218851, -1259.1392167224028, 771.3234287776531, -176.6150291621406,
+      12.507343278686905, -0.13857109526572012, 9.984369578019572e-6, 1.5056327351493116e-7];
+    if (z < 0.5) return Math.PI / (Math.sin(Math.PI * z) * this.gamma(1 - z));
+    z -= 1;
+    let x = 0.9999999999998099;
+    for (let i = 0; i < p.length; i++) x += p[i] / (z + i + 1);
+    const t = z + p.length - 0.5;
+    return Math.sqrt(2 * Math.PI) * t ** (z + 0.5) * Math.exp(-t) * x;
+  },
+  gammaln(z) {
+    return Math.log(Math.abs(this.gamma(z)));
+  },
+  beta(a, b) {
+    return Math.exp(this.gammaln(a) + this.gammaln(b) - this.gammaln(a + b));
+  },
+  factorial(n) {
+    n = Math.floor(Number(n));
+    if (n < 0) return NaN;
+    if (n <= 20) {
+      let f = 1;
+      for (let i = 2; i <= n; i++) f *= i;
+      return f;
+    }
+    return this.gamma(n + 1);
+  },
+  comb(n, k) {
+    n = Math.floor(Number(n)); k = Math.floor(Number(k));
+    if (k < 0 || k > n) return 0;
+    k = Math.min(k, n - k);
+    let c = 1;
+    for (let i = 0; i < k; i++) c = c * (n - i) / (i + 1);
+    return Math.round(c);
+  },
+  logsumexp(a) {
+    const x = toNumArr(a);
+    if (!x.length) return -Infinity;
+    let m = -Infinity;
+    for (let i = 0; i < x.length; i++) if (x[i] > m) m = x[i];
+    if (!Number.isFinite(m)) return m;
+    let s = 0;
+    for (let i = 0; i < x.length; i++) s += Math.exp(x[i] - m);
+    return m + Math.log(s);
+  }
+});
+
+export const scipy = Object.freeze({
+  stats,
+  linalg,
+  integrate,
+  optimize,
+  interpolate,
+  signal,
+  spatial,
+  special
+});
 export default scipy;
