@@ -355,7 +355,25 @@ export const stats = Object.freeze({
     }
     return { mode: best, count: bestC };
   },
-  iqr(a) {
+  /** Shannon entropy of probability vector (base e by default). */
+  entropy(pk, qk = null, { base = Math.E } = {}) {
+    const p = toNumArr(pk).map(Number);
+    const s = p.reduce((a, b) => a + b, 0);
+    if (s <= 0) return 0;
+    const pn = p.map((x) => x / s);
+    if (qk == null) {
+      let h = 0;
+      for (const x of pn) if (x > 0) h -= x * Math.log(x);
+      return h / Math.log(base);
+    }
+    const q = toNumArr(qk).map(Number);
+    const qs = q.reduce((a, b) => a + b, 0);
+    const qn = q.map((x) => x / qs);
+    let h = 0;
+    for (let i = 0; i < pn.length; i++) if (pn[i] > 0 && qn[i] > 0) h += pn[i] * Math.log(pn[i] / qn[i]);
+    return h / Math.log(base);
+  },
+    iqr(a) {
     const x = finite(a).sort((u, v) => u - v);
     if (x.length < 2) return NaN;
     const q = (p) => {

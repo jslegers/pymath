@@ -78,10 +78,11 @@ export class Expr {
   }
   sum(){return aggregate(this,'sum');} mean(){return aggregate(this,'mean');}
   min(){return aggregate(this,'min');} max(){return aggregate(this,'max');} count(){return aggregate(this,'count');}
+  std(){return aggregate(this,'std');} var(){return aggregate(this,'var');} median(){return aggregate(this,'median');}
 }
 
 function asExpr(x){return x instanceof Expr?x:lit(x);}
-function aggregate(expr,op){return new Expr((rows)=>{const a=rows.map((r,i)=>expr._fn(r,i)).filter(v=>v!=null&&Number.isFinite(Number(v))).map(Number);if(op==='count')return a.length;if(!a.length)return NaN;if(op==='sum')return a.reduce((x,y)=>x+y,0);if(op==='mean')return a.reduce((x,y)=>x+y,0)/a.length;return op==='min'?Math.min(...a):Math.max(...a);},expr._name);}
+function aggregate(expr,op){return new Expr((rows)=>{const a=rows.map((r,i)=>expr._fn(r,i)).filter(v=>v!=null&&Number.isFinite(Number(v))).map(Number);if(op==='count')return a.length;if(!a.length)return NaN;if(op==='sum')return a.reduce((x,y)=>x+y,0);if(op==='mean')return a.reduce((x,y)=>x+y,0)/a.length;if(op==='min')return Math.min(...a);if(op==='max')return Math.max(...a);if(op==='std'||op==='var'){const m=a.reduce((x,y)=>x+y,0)/a.length;const v=a.reduce((s,x)=>s+(x-m)**2,0)/(a.length>1?a.length-1:1);return op==='var'?v:Math.sqrt(v);}if(op==='median'){const s=[...a].sort((x,y)=>x-y);const m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2;}return NaN;},expr._name);}
 export const col=name=>new Expr(r=>r[name],name);
 export const lit=value=>new Expr(()=>value);
 export const when=condition=>({then:value=>({otherwise:other=>new Expr((r,i)=>asExpr(condition)._fn(r,i)?asExpr(value)._fn(r,i):asExpr(other)._fn(r,i))})});
@@ -97,6 +98,12 @@ export class LazyFrame {
   drop(...names){return this._add({type:'drop',names:names.flat()});}
   sort(by,options={}){return this._add({type:'sort',by:Array.isArray(by)?by:[by],descending:options.descending??false});}
   limit(n){if(!Number.isInteger(n)||n<0)throw new RangeError('limit must be a non-negative integer');return this._add({type:'limit',n});}
+  head(n=5){return this.limit(n);}
+  tail(n=5){return this._add({type:'tail',n});}
+  slice(offset,length){return this._add({type:'slice',offset,length});}
+  dropNulls(subset=null){return this._add({type:'dropNulls',subset});}
+  sample(n,{seed=42}={}){return this._add({type:'sample',n,seed});}
+
   unique(subset=null){return this._add({type:'unique',subset});}
   join(other,{on,leftOn=on,rightOn=on,how='inner',suffixes=['_x','_y']}={}){return this._add({type:'join',other,on,leftOn,rightOn,how,suffixes});}
   reverse(){return this._add({type:'reverse'});}
@@ -111,6 +118,10 @@ export class LazyFrame {
       else if(op.type==='drop')df=df.drop(op.names);
       else if(op.type==='sort'){const by=op.by.map(x=>typeof x==='string'?x:x._name);df=df.sortValues(by,!op.descending);}
       else if(op.type==='limit')df=df.head(op.n);
+      else if(op.type==='tail')df=df.tail(op.n);
+      else if(op.type==='slice'){const a=Math.max(0,op.offset|0);const b=op.length==null?df.length:a+Math.max(0,op.length|0);df=df._take?df._take(a,b):df.head(df.length). _takeIds?.(Array.from({length:Math.min(df.length,b)-a},(_,i)=>a+i))||df;}
+      else if(op.type==='dropNulls'){const cols=op.subset??df.columns;const rows=[];for(let i=0;i<df.length;i++){let ok=true;for(const c of cols){const v=df.get(c).at(i);if(v==null||(typeof v==='number'&&Number.isNaN(v))){ok=false;break;}}if(ok)rows.push(i);}df=df._takeIds(rows);}
+      else if(op.type==='sample'){let seed=(op.seed>>>0)||1;const rand=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/0x100000000;};const ix=Array.from({length:df.length},(_,i)=>i);for(let i=ix.length-1;i>0;i--){const j=(rand()*(i+1))|0;[ix[i],ix[j]]=[ix[j],ix[i]];}df=df._takeIds(ix.slice(0,Math.min(op.n,ix.length)));}
       else if(op.type==='unique')df=df.dropDuplicates(op.subset??df.columns);
       else if(op.type==='join')df=df.join(op.other instanceof DataFrame?op.other:new DataFrame(op.other),op);
       else if(op.type==='reverse')df=df._takeIds(Array.from({length:df.length},(_,i)=>df.length-1-i));

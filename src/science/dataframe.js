@@ -15,7 +15,68 @@ export class Series {
  get length(){return this.values.length;}get size(){return this.length;}get dt(){return new DateTimeAccessor(this);}at(i){return this.values[i<0?this.length+i:i];} _isMissingAt(i){return Boolean(this.nullMask&&this.nullMask[i])||missing(this.values[i]);}
  toArray(){return this.values.map((v,i)=>this._isMissingAt(i)?null:v);}tolist(){return this.toArray();}toJSON(){return this.toArray();}
  map(fn){return new Series(this.values.map((v,i)=>fn(v,this.index[i])),{name:this.name,index:this.index});}filter(fn){const ix=this.values.map((v,i)=>fn(v,this.index[i])?i:-1).filter(i=>i>=0);return new Series(ix.map(i=>this.values[i]),{name:this.name,index:ix.map(i=>this.index[i])});}
- sum(){let s=0;for(let i=0;i<this.values.length;i++)if(!this._isMissingAt(i))s+=Number(this.values[i])||0;return s;}mean(){let s=0,c=0;for(let i=0;i<this.values.length;i++){if(this._isMissingAt(i))continue;const n=Number(this.values[i]);if(Number.isFinite(n)){s+=n;c++;}}return c?s/c:NaN;}min(){let best;for(let i=0;i<this.values.length;i++){if(this._isMissingAt(i))continue;const v=this.values[i];if(best===undefined||v<best)best=v;}return best;}max(){let best;for(let i=0;i<this.values.length;i++){if(this._isMissingAt(i))continue;const v=this.values[i];if(best===undefined||v>best)best=v;}return best;}count(){let c=0;for(let i=0;i<this.values.length;i++)if(!this._isMissingAt(i))c++;return c;}isna(){return new Series(this.values.map((v,i)=>this._isMissingAt(i)),{name:this.name,index:this.index});}notna(){return new Series(this.values.map((v,i)=>!this._isMissingAt(i)),{name:this.name,index:this.index});}fillna(value){return new Series(this.values.map((v,i)=>this._isMissingAt(i)?(typeof value==='function'?value():value):v),{name:this.name,index:this.index});}dropna(){return this.filter(v=>!missing(v));}unique(){const m=new Map();for(let i=0;i<this.values.length;i++)if(!this._isMissingAt(i))m.set(keyOf(this.values[i]),this.values[i]);return [...m.values()];}valueCounts(){const m=new Map();for(let i=0;i<this.values.length;i++)if(!this._isMissingAt(i)){const v=this.values[i];m.set(v,(m.get(v)||0)+1);}return m;}nunique(){return this.unique().length;}sortValues(ascending=true){const ix=this.values.map((v,i)=>i).sort((a,b)=>{const x=this.values[a],y=this.values[b];if(missing(x))return 1;if(missing(y))return -1;return (x>y?1:x<y?-1:0)*(ascending?1:-1);});return new Series(ix.map(i=>this.values[i]),{name:this.name,index:ix.map(i=>this.index[i])});}pctChange(periods=1){if(!Number.isInteger(periods)||periods<1)throw new RangeError('periods must be a positive integer');return new Series(this.values.map((v,i)=>{const j=i-periods;if(j<0||this._isMissingAt(i)||this._isMissingAt(j))return null;const prev=Number(this.values[j]);return prev===0?NaN:(Number(v)-prev)/prev;}),{name:this.name,index:this.index});}
+ sum(){let s=0;for(let i=0;i<this.values.length;i++)if(!this._isMissingAt(i))s+=Number(this.values[i])||0;return s;}mean(){let s=0,c=0;for(let i=0;i<this.values.length;i++){if(this._isMissingAt(i))continue;const n=Number(this.values[i]);if(Number.isFinite(n)){s+=n;c++;}}return c?s/c:NaN;}min(){let best;for(let i=0;i<this.values.length;i++){if(this._isMissingAt(i))continue;const v=this.values[i];if(best===undefined||v<best)best=v;}return best;}max(){let best;for(let i=0;i<this.values.length;i++){if(this._isMissingAt(i))continue;const v=this.values[i];if(best===undefined||v>best)best=v;}return best;}count(){let c=0;for(let i=0;i<this.values.length;i++)if(!this._isMissingAt(i))c++;return c;}isna(){return new Series(this.values.map((v,i)=>this._isMissingAt(i)),{name:this.name,index:this.index});}notna(){return new Series(this.values.map((v,i)=>!this._isMissingAt(i)),{name:this.name,index:this.index});}fillna(value){return new Series(this.values.map((v,i)=>this._isMissingAt(i)?(typeof value==='function'?value():value):v),{name:this.name,index:this.index});}dropna(){return this.filter(v=>!missing(v));}unique(){const m=new Map();for(let i=0;i<this.values.length;i++)if(!this._isMissingAt(i))m.set(keyOf(this.values[i]),this.values[i]);return [...m.values()];}valueCounts(){const m=new Map();for(let i=0;i<this.values.length;i++)if(!this._isMissingAt(i)){const v=this.values[i];m.set(v,(m.get(v)||0)+1);}return m;}
+ /** pandas-style alias returning a Series of counts sorted descending. */
+ value_counts({normalize=false,sort=true,ascending=false,dropna=true}={}){
+  const m=new Map();
+  for(let i=0;i<this.values.length;i++){
+    if(this._isMissingAt(i)){ if(!dropna){const k=null;m.set(k,(m.get(k)||0)+1);} continue; }
+    const v=this.values[i]; m.set(v,(m.get(v)||0)+1);
+  }
+  let entries=[...m.entries()];
+  if(sort) entries.sort((a,b)=>ascending?a[1]-b[1]:b[1]-a[1]);
+  const total=dropna?this.values.reduce((c,_,i)=>c+(this._isMissingAt(i)?0:1),0):this.length;
+  const idx=entries.map(e=>e[0]);
+  const vals=entries.map(e=>normalize&&total?e[1]/total:e[1]);
+  return new Series(vals,{index:idx,name:this.name});
+ }
+ nunique(){return this.unique().length;}
+ pct_change(periods=1){
+  const p=Math.max(1,periods|0);
+  const out=this.values.map((v,i)=>{
+    if(i<p||this._isMissingAt(i)||this._isMissingAt(i-p)) return null;
+    const prev=Number(this.values[i-p]); if(!prev) return null;
+    return (Number(v)-prev)/prev;
+  });
+  return new Series(out,{index:this.index,name:this.name});
+ }
+ nlargest(n=5){
+  const k=Math.max(0,n|0);
+  const ix=this.values.map((v,i)=>i).filter(i=>!this._isMissingAt(i))
+    .sort((a,b)=>Number(this.values[b])-Number(this.values[a]));
+  const take=ix.slice(0,k);
+  return new Series(take.map(i=>this.values[i]),{index:take.map(i=>this.index[i]),name:this.name});
+ }
+ nsmallest(n=5){
+  const k=Math.max(0,n|0);
+  const ix=this.values.map((v,i)=>i).filter(i=>!this._isMissingAt(i))
+    .sort((a,b)=>Number(this.values[a])-Number(this.values[b]));
+  const take=ix.slice(0,k);
+  return new Series(take.map(i=>this.values[i]),{index:take.map(i=>this.index[i]),name:this.name});
+ }
+ ewm({alpha=null,span=null,adjust=true}={}){
+  let a=alpha;
+  if(a==null&&span!=null) a=2/(span+1);
+  if(a==null) a=0.5;
+  const out=new Array(this.length);
+  if(adjust){
+    let num=0,den=0;
+    for(let i=0;i<this.length;i++){
+      if(this._isMissingAt(i)){out[i]=null;continue;}
+      const v=Number(this.values[i]);
+      num=v+(1-a)*num; den=1+(1-a)*den; out[i]=num/den;
+    }
+  } else {
+    let prev=null;
+    for(let i=0;i<this.length;i++){
+      if(this._isMissingAt(i)){out[i]=null;continue;}
+      const v=Number(this.values[i]);
+      prev=prev==null?v:a*v+(1-a)*prev; out[i]=prev;
+    }
+  }
+  return new Series(out,{index:this.index,name:this.name});
+ }
+sortValues(ascending=true){const ix=this.values.map((v,i)=>i).sort((a,b)=>{const x=this.values[a],y=this.values[b];if(missing(x))return 1;if(missing(y))return -1;return (x>y?1:x<y?-1:0)*(ascending?1:-1);});return new Series(ix.map(i=>this.values[i]),{name:this.name,index:ix.map(i=>this.index[i])});}pctChange(periods=1){if(!Number.isInteger(periods)||periods<1)throw new RangeError('periods must be a positive integer');return new Series(this.values.map((v,i)=>{const j=i-periods;if(j<0||this._isMissingAt(i)||this._isMissingAt(j))return null;const prev=Number(this.values[j]);return prev===0?NaN:(Number(v)-prev)/prev;}),{name:this.name,index:this.index});}
  shift(periods=1,fillValue=null){if(!Number.isInteger(periods))throw new TypeError('periods must be an integer');return new Series(this.values.map((_,i)=>{const j=i-periods;return j<0||j>=this.length?fillValue:this.values[j];}),{name:this.name,index:this.index});}
  diff(periods=1){if(!Number.isInteger(periods)||periods<1)throw new RangeError('periods must be a positive integer');return new Series(this.values.map((v,i)=>i<periods||this._isMissingAt(i)||this._isMissingAt(i-periods)?null:Number(v)-Number(this.values[i-periods])),{name:this.name,index:this.index});}
  quantile(q=0.5){if(!Number.isFinite(q)||q<0||q>1)throw new RangeError('q must be between 0 and 1');const a=this.values.filter((v,i)=>!this._isMissingAt(i)&&Number.isFinite(Number(v))).map(Number).sort((x,y)=>x-y);if(!a.length)return NaN;const z=(a.length-1)*q,i=Math.floor(z);return a[i]+(a[Math.min(i+1,a.length-1)]-a[i])*(z-i);}
@@ -36,6 +97,9 @@ export class DataFrame{
  get shape(){return [this.length,this.columns.length];}get length(){return this.index.length;}get empty(){return !this.length||!this.columns.length;}get(column){if(!this._columns.has(column))throw new RangeError(`unknown column: ${column}`);return new Series(this._columns.get(column),{name:column,index:this.index,nullMask:this._nullMasks?.get(column)??null});}
  set(column,values){const v=values instanceof Series?values.toArray():Array.from(values);if(v.length!==this.length)throw new RangeError('column length mismatch');if(!this._columns.has(column))this.columns.push(column);this._columns.set(column,v);return this;}
  select(cols){cols=Array.isArray(cols)?cols:[cols];return new DataFrame(Object.fromEntries(cols.map(c=>[c,this.get(c).toArray()])),{index:this.index});}drop(cols){const gone=new Set(Array.isArray(cols)?cols:[cols]);return this.select(this.columns.filter(c=>!gone.has(c)));}head(n=5){return this._take(0,Math.max(0,n));}tail(n=5){return this._take(Math.max(0,this.length-n),this.length);}
+ nlargest(n,columns){const cols=Array.isArray(columns)?columns:[columns];const k=Math.max(0,n|0);const ix=Array.from({length:this.length},(_,i)=>i).sort((a,b)=>{for(const c of cols){const x=this._columns.get(c)[a],y=this._columns.get(c)[b];const nx=Number(x),ny=Number(y);if(nx!==ny)return ny-nx;}return a-b;}).slice(0,k);return this._takeIds(ix);}
+ nsmallest(n,columns){const cols=Array.isArray(columns)?columns:[columns];const k=Math.max(0,n|0);const ix=Array.from({length:this.length},(_,i)=>i).sort((a,b)=>{for(const c of cols){const x=this._columns.get(c)[a],y=this._columns.get(c)[b];const nx=Number(x),ny=Number(y);if(nx!==ny)return nx-ny;}return a-b;}).slice(0,k);return this._takeIds(ix);}
+
  _take(a,b){return new DataFrame(Object.fromEntries(this.columns.map(c=>[c,this._columns.get(c).slice(a,b)])),{index:this.index.slice(a,b)});}
  filter(fn){const ix=this.index.map((v,i)=>fn(Object.fromEntries(this.columns.map(c=>[c,this._columns.get(c)[i]])),v,i)?i:-1).filter(i=>i>=0);return this._takeIds(ix);} _takeIds(ids){return new DataFrame(Object.fromEntries(this.columns.map(c=>[c,ids.map(i=>this._columns.get(c)[i])])),{index:ids.map(i=>this.index[i])});}
  sortValues(by,ascending=true){const keys=Array.isArray(by)?by:[by];for(const k of keys)if(!this._columns.has(k))throw new RangeError(`unknown column ${k}`);const ids=Array.from({length:this.length},(_,i)=>i).sort((a,b)=>{for(const k of keys){const x=this._columns.get(k)[a],y=this._columns.get(k)[b];if(x!==y)return (missing(x)?1:missing(y)?-1:x>y?1:-1)*(ascending?1:-1);}return a-b;});return this._takeIds(ids);}
