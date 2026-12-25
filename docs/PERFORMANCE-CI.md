@@ -16,3 +16,7 @@ Always compare matching benchmark names, Node versions, matrix sizes, repeat cou
 and runner hardware. Treat benchmark reports as evidence, not as a substitute for
 profiling. Do not refresh a baseline merely to silence a regression without first
 investigating it.
+
+## Dependency installation
+
+The repository currently has no committed `package-lock.json` or `npm-shrinkwrap.json`. GitHub Actions must therefore use `npm install --no-audit --no-fund`; `npm ci` intentionally fails without a supported lockfile. If a generated lockfile is committed in a future release, switch the workflow back to `npm ci` to obtain reproducible clean installs.

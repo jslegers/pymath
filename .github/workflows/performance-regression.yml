@@ -16,7 +16,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - run: npm ci
+      # This repository intentionally does not commit a package-lock.json.
+      # npm ci therefore cannot run; npm install resolves package.json on the runner.
+      - run: npm install --no-audit --no-fund
       - run: npm test
       - name: Record benchmark report (informational on hosted runners)
         run: node benchmarks/compare.js > benchmark-current.json
