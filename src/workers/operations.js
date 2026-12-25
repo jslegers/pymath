@@ -53,10 +53,57 @@ function matmulBatch(a, b, rows, inner, columns) {
   return out;
 }
 
+
+function groupByPartial(values, keys, aggregations) {
+  if (!Array.isArray(values)) throw new TypeError("groupByPartial values must be an array");
+  if (!Array.isArray(keys) || keys.length === 0) throw new TypeError("groupByPartial keys must be a non-empty array");
+  if (!aggregations || typeof aggregations !== "object" || Array.isArray(aggregations)) {
+    throw new TypeError("groupByPartial aggregations must be an object");
+  }
+
+  const groups = new Map();
+  for (const row of values) {
+    if (row == null || typeof row !== "object") {
+      throw new TypeError("groupByPartial rows must be objects");
+    }
+    const key = keys.map((column) => row[column]);
+    const id = JSON.stringify(key);
+    let group = groups.get(id);
+    if (!group) {
+      group = { key, metrics: {} };
+      for (const [column, requested] of Object.entries(aggregations)) {
+        const ops = Array.isArray(requested) ? requested : [requested];
+        for (const op of ops) {
+          group.metrics[`${column}:${op}`] = {
+            sum: 0, count: 0, min: Infinity, max: -Infinity
+          };
+        }
+      }
+      groups.set(id, group);
+    }
+
+    for (const [column, requested] of Object.entries(aggregations)) {
+      const value = row[column];
+      if (value == null || !Number.isFinite(Number(value))) continue;
+      const number = Number(value);
+      const ops = Array.isArray(requested) ? requested : [requested];
+      for (const op of ops) {
+        const metric = group.metrics[`${column}:${op}`];
+        metric.sum += number;
+        metric.count += 1;
+        metric.min = Math.min(metric.min, number);
+        metric.max = Math.max(metric.max, number);
+      }
+    }
+  }
+  return [...groups.values()];
+}
+
 const operations = Object.freeze({
   hypotBatch: ({ values }) => hypotBatch(values),
   polynomialBatch: ({ coefficients, xs }) => polynomialBatch(coefficients, xs),
-  matmulBatch: ({ a, b, m, k, n }) => matmulBatch(a, b, m, k, n)
+  matmulBatch: ({ a, b, m, k, n }) => matmulBatch(a, b, m, k, n),
+  groupByPartial: ({ values, keys, aggregations }) => groupByPartial(values, keys, aggregations)
 });
 
 export async function executeWorkerOperation(message = {}) {
