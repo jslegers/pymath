@@ -1,3 +1,5 @@
+> **Historical note:** This page describes a past production milestone. For current behavior see [PRODUCTION-RUNTIME.md](PRODUCTION-RUNTIME.md) and the [documentation index](README.md).
+
 # PyMath v16 production focus
 
 PyMath v16 intentionally prioritizes execution correctness and reliability over adding broad new API surface.

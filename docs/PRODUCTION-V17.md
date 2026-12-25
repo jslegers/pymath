@@ -1,3 +1,5 @@
+> **Historical note:** This page describes a past production milestone. For current behavior see [PRODUCTION-RUNTIME.md](PRODUCTION-RUNTIME.md) and the [documentation index](README.md).
+
 # PyMath v17 — Production engineering notes
 
 ## Multi-machine execution

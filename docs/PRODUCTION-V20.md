@@ -1,3 +1,5 @@
+> **Historical note:** This page describes a past production milestone. For current behavior see [PRODUCTION-RUNTIME.md](PRODUCTION-RUNTIME.md) and the [documentation index](README.md).
+
 # PyMath v20 — Consensus Core & GPU Validation Readiness
 
 Version 1.0.0.

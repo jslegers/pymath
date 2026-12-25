@@ -1,3 +1,5 @@
+> **Historical note:** This page describes a past production milestone. For current behavior see [PRODUCTION-RUNTIME.md](PRODUCTION-RUNTIME.md) and the [documentation index](README.md).
+
 # PyMath v14 — production engineering milestone
 
 This release advances four areas while keeping optional runtime dependencies explicit.

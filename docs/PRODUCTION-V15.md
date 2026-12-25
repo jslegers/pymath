@@ -1,3 +1,5 @@
+> **Historical note:** This page describes a past production milestone. For current behavior see [PRODUCTION-RUNTIME.md](PRODUCTION-RUNTIME.md) and the [documentation index](README.md).
+
 # PyMath v15 — Production runtime milestone
 
 PyMath v15 adds explicit production-runtime building blocks while keeping optional hardware and storage engines opt-in.
