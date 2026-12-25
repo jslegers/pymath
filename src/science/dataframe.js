@@ -55,6 +55,15 @@ export class Series {
   return new Series(take.map(i=>this.values[i]),{index:take.map(i=>this.index[i]),name:this.name});
  }
  clip({lower=-Infinity,upper=Infinity}={}){return new Series(this.values.map((v,i)=>{if(this._isMissingAt(i))return null;const x=Number(v);return Math.min(upper,Math.max(lower,x));}),{name:this.name,index:this.index});}
+
+ isin(values){const set=new Set(Array.from(values));return new Series(this.values.map((v,i)=>this._isMissingAt(i)?null:set.has(v)),{name:this.name,index:this.index});}
+ between(left,right,{inclusive='both'}={}){return new Series(this.values.map((v,i)=>{if(this._isMissingAt(i))return null;const x=Number(v);if(inclusive==='both')return x>=left&&x<=right;if(inclusive==='neither')return x>left&&x<right;if(inclusive==='left')return x>=left&&x<right;return x>left&&x<=right;}),{name:this.name,index:this.index});}
+ astype(dtype){const conv=dtype==='string'||dtype==='str'?(v)=>v==null?null:String(v):dtype==='bool'||dtype==='boolean'?(v)=>v==null?null:Boolean(v):(v)=>v==null?null:Number(v);return new Series(this.values.map((v,i)=>this._isMissingAt(i)?null:conv(v)),{name:this.name,index:this.index});}
+ copy(){return new Series(this.values.slice(),{name:this.name,index:[...this.index],nullMask:this.nullMask?Uint8Array.from(this.nullMask):null});}
+ equals(other){if(!(other instanceof Series)||other.length!==this.length)return false;for(let i=0;i<this.length;i++){const a=this._isMissingAt(i)?null:this.values[i];const b=other._isMissingAt(i)?null:other.values[i];if(a!==b&&!(Number.isNaN(a)&&Number.isNaN(b)))return false;}return true;}
+ apply(fn){return this.map(fn);}
+ interpolate({method='linear',limit=null}={}){if(method!=='linear')throw new TypeError('only linear interpolate supported');const out=this.values.slice();const n=out.length;let i=0;while(i<n){if(!this._isMissingAt(i)&&Number.isFinite(Number(out[i]))){i++;continue;}const start=i-1;let j=i;while(j<n&&(this._isMissingAt(j)||!Number.isFinite(Number(out[j]))))j++;if(start<0||j>=n){i=j;continue;}const left=Number(out[start]),right=Number(out[j]);const gap=j-start;let filled=0;for(let k=start+1;k<j;k++){if(limit!=null&&filled>=limit)break;out[k]=left+(right-left)*((k-start)/gap);filled++;}i=j;}return new Series(out,{name:this.name,index:this.index});}
+ expanding({min_periods=1}={}){const self=this;return{mean(){const out=[];let s=0,c=0;for(let i=0;i<self.length;i++){if(!self._isMissingAt(i)){s+=Number(self.values[i]);c++;}out.push(c>=min_periods?s/c:null);}return new Series(out,{name:self.name,index:self.index});},sum(){const out=[];let s=0,c=0;for(let i=0;i<self.length;i++){if(!self._isMissingAt(i)){s+=Number(self.values[i]);c++;}out.push(c>=min_periods?s:null);}return new Series(out,{name:self.name,index:self.index});},min(){const out=[];let m=Infinity,c=0;for(let i=0;i<self.length;i++){if(!self._isMissingAt(i)){m=Math.min(m,Number(self.values[i]));c++;}out.push(c>=min_periods?m:null);}return new Series(out,{name:self.name,index:self.index});},max(){const out=[];let m=-Infinity,c=0;for(let i=0;i<self.length;i++){if(!self._isMissingAt(i)){m=Math.max(m,Number(self.values[i]));c++;}out.push(c>=min_periods?m:null);}return new Series(out,{name:self.name,index:self.index});}};}
  ewm({alpha=null,span=null,adjust=true}={}){
   let a=alpha;
   if(a==null&&span!=null) a=2/(span+1);
@@ -102,6 +111,15 @@ export class DataFrame{
  nsmallest(n,columns){const cols=Array.isArray(columns)?columns:[columns];const k=Math.max(0,n|0);const ix=Array.from({length:this.length},(_,i)=>i).sort((a,b)=>{for(const c of cols){const x=this._columns.get(c)[a],y=this._columns.get(c)[b];const nx=Number(x),ny=Number(y);if(nx!==ny)return nx-ny;}return a-b;}).slice(0,k);return this._takeIds(ix);}
  pct_change(periods=1){const data={};for(const c of this.columns)data[c]=new Series(this._columns.get(c),{name:c,index:this.index}).pct_change(periods).toArray();return new DataFrame(data,{index:this.index});}
  pipe(fn,...args){return fn(this,...args);}
+ sort_values(by,options={}){const asc=options.ascending??true;return this.sortValues(by,asc);}
+ drop_duplicates(subset,options){return this.dropDuplicates(subset,options);}
+ reset_index({drop=false,name='index'}={}){return this.resetIndex({drop,name});}
+ set_index(keys){return this.setIndex(keys);}
+ copy(){const data={};for(const c of this.columns)data[c]=this._columns.get(c).slice();return new DataFrame(data,{index:[...this.index]});}
+ equals(other){if(!(other instanceof DataFrame))return false;if(this.length!==other.length||this.columns.length!==other.columns.length)return false;if(this.columns.some((c,i)=>c!==other.columns[i]))return false;for(const c of this.columns){const a=this._columns.get(c),b=other._columns.get(c);for(let i=0;i<this.length;i++){if(a[i]!==b[i]&&!(Number.isNaN(a[i])&&Number.isNaN(b[i])))return false;}}return true;}
+ reindex(newIndex,{fill_value=null}={}){const idx=Array.from(newIndex);const pos=new Map(this.index.map((v,i)=>[v,i]));const data={};for(const c of this.columns){const col=this._columns.get(c);data[c]=idx.map((k)=>{const i=pos.get(k);return i===undefined?fill_value:col[i];});}return new DataFrame(data,{index:idx});}
+ apply(fn,{axis=0}={}){if(axis===0||axis==='index'){const out={};for(const c of this.columns)out[c]=fn(new Series(this._columns.get(c),{name:c,index:this.index}),c);const allSeries=Object.values(out).every(v=>v instanceof Series||Array.isArray(v));if(allSeries){const data={};for(const [k,v] of Object.entries(out))data[k]=v instanceof Series?v.toArray():v;return new DataFrame(data,{index:this.index});}return new Series(this.columns.map(c=>out[c]),{index:this.columns});}const rows=this.toRecords().map((row,i)=>fn(row,this.index[i]));if(rows.length&&typeof rows[0]==='object'&&rows[0]&&!Array.isArray(rows[0]))return new DataFrame(rows,{index:this.index});return new Series(rows,{index:this.index});}
+
  memory_usage({deep=false}={}){const out={};let total=0;for(const c of this.columns){const col=this._columns.get(c);let bytes=0;for(const v of col){if(typeof v==='number')bytes+=8;else if(typeof v==='boolean')bytes+=4;else if(v==null)bytes+=0;else bytes+=String(v).length*2;}out[c]=bytes;total+=bytes;}out['Index']=this.index?this.index.length*8:0;out['__total__']=total+out['Index'];return out;}
  info(){const lines=[];lines.push(`DataFrame: ${this.length} rows x ${this.columns.length} columns`);for(const c of this.columns){const col=this._columns.get(c);let nonNull=0,dtype='mixed';let allNum=true,allStr=true;for(const v of col){if(v!=null&&v!==undefined){nonNull++;if(typeof v!=='number')allNum=false;if(typeof v!=='string')allStr=false;}}if(allNum)dtype='float64';else if(allStr)dtype='string';lines.push(`  ${c}: ${nonNull} non-null  ${dtype}`);}lines.push(`memory: ~${(this.memory_usage().__total__/1024).toFixed(1)} KiB`);return lines.join('\n');}
 
@@ -185,6 +203,84 @@ export function mergeAsOf(left,right,{on,leftOn=on,rightOn=on,by=null,direction=
  */
 
 /** Simple crosstab of two sequences (pandas-like). */
+
+/** One-hot encode a Series or array-like column. */
+export function get_dummies(data, { prefix = null, prefix_sep = '_', columns = null, drop_first = false } = {}) {
+  if (data instanceof DataFrame) {
+    const cols = columns ?? data.columns.filter((c) => {
+      const sample = data._columns.get(c).find((v) => v != null);
+      return typeof sample === 'string' || typeof sample === 'boolean';
+    });
+    const dataObj = {};
+    for (const c of data.columns) {
+      if (!cols.includes(c)) dataObj[c] = data._columns.get(c).slice();
+    }
+    for (const c of cols) {
+      const s = new Series(data._columns.get(c), { name: c, index: data.index });
+      const levels = [...new Set(s.toArray().filter((v) => v != null))];
+      const use = drop_first ? levels.slice(1) : levels;
+      for (const lev of use) {
+        const name = `${prefix ?? c}${prefix_sep}${lev}`;
+        dataObj[name] = s.values.map((v, i) => (s._isMissingAt(i) ? null : (v === lev ? 1 : 0)));
+      }
+    }
+    return new DataFrame(dataObj, { index: data.index });
+  }
+  const s = data instanceof Series ? data : new Series(Array.from(data));
+  const levels = [...new Set(s.toArray().filter((v) => v != null))];
+  const use = drop_first ? levels.slice(1) : levels;
+  const dataObj = {};
+  for (const lev of use) {
+    const name = `${prefix ?? s.name ?? 'val'}${prefix_sep}${lev}`;
+    dataObj[name] = s.values.map((v, i) => (s._isMissingAt(i) ? null : (v === lev ? 1 : 0)));
+  }
+  return new DataFrame(dataObj, { index: s.index });
+}
+
+/** Bin values into discrete intervals. */
+export function cut(x, bins, { labels = null, right = true } = {}) {
+  const arr = x instanceof Series ? x.toArray() : Array.from(x);
+  let edges;
+  if (typeof bins === 'number') {
+    const vals = arr.filter((v) => v != null && Number.isFinite(Number(v))).map(Number);
+    const lo = Math.min(...vals), hi = Math.max(...vals);
+    const w = (hi - lo) / bins || 1;
+    edges = Array.from({ length: bins + 1 }, (_, i) => lo + i * w);
+    edges[edges.length - 1] = hi;
+  } else {
+    edges = Array.from(bins, Number);
+  }
+  const out = arr.map((v) => {
+    if (v == null || !Number.isFinite(Number(v))) return null;
+    const n = Number(v);
+    for (let i = 0; i < edges.length - 1; i++) {
+      const a = edges[i], b = edges[i + 1];
+      const ok = right ? (n > a || i === 0) && n <= b : n >= a && (n < b || i === edges.length - 2);
+      // simpler:
+      if (n >= edges[i] && (n < edges[i + 1] || (i === edges.length - 2 && n <= edges[i + 1]))) {
+        return labels ? labels[i] : i;
+      }
+    }
+    return null;
+  });
+  return x instanceof Series ? new Series(out, { name: x.name, index: x.index }) : out;
+}
+
+export function qcut(x, q, { labels = null } = {}) {
+  const arr = x instanceof Series ? x.toArray() : Array.from(x);
+  const vals = arr.filter((v) => v != null && Number.isFinite(Number(v))).map(Number).sort((a, b) => a - b);
+  const nBins = typeof q === 'number' ? q : q.length - 1;
+  const edges = [];
+  for (let i = 0; i <= nBins; i++) {
+    const p = i / nBins;
+    const pos = (vals.length - 1) * p;
+    const lo = Math.floor(pos), hi = Math.ceil(pos);
+    edges.push(lo === hi ? vals[lo] : vals[lo] * (hi - pos) + vals[hi] * (pos - lo));
+  }
+  return cut(x, edges, { labels });
+}
+
+
 export function crosstab(index, columns, { normalize = false } = {}) {
   const rows = Array.from(index);
   const cols = Array.from(columns);
@@ -202,4 +298,4 @@ export function crosstab(index, columns, { normalize = false } = {}) {
   return new DataFrame(data);
 }
 
-export const pandas=Object.freeze({DataFrame,Series,MultiIndex,Categorical,readCSV,concat,merge,mergeAsOf});export default pandas;
+export const pandas=Object.freeze({DataFrame,Series,MultiIndex,Categorical,readCSV,concat,merge,mergeAsOf,crosstab,get_dummies,cut,qcut});export default pandas;

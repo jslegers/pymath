@@ -92,3 +92,5 @@ export {
 
 
 export { crosstab } from "./science/dataframe.js";
+
+export { get_dummies, cut, qcut, crosstab } from "./science/dataframe.js";

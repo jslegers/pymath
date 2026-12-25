@@ -17,7 +17,8 @@ export class Expr {
   and(x){return this._binary(x,(a,b)=>Boolean(a&&b));} or(x){return this._binary(x,(a,b)=>Boolean(a||b));}
   not(){return new Expr((r,i)=>!this._fn(r,i),this._name);}
   isNull(){return new Expr((r,i)=>r[this._name]==null,this._name);}
-  isNotNull(){return new Expr((r,i)=>r[this._name]!=null,this._name);}
+  isNotNull(){return new Expr((r,i)=>{const v=this._fn(r,i);return !(v==null||v===undefined||(typeof v==='number'&&Number.isNaN(v)));},this._name);}
+  shift(n=1){const k=n|0;return new Expr((r,i,rows)=>{if(!Array.isArray(rows))return null;const j=i-k;if(j<0||j>=rows.length)return null;return this._fn(rows[j],j,rows);},this._name);}
   abs(){return new Expr((r,i)=>{const raw=this._fn(r,i);if(raw==null||raw===undefined)return null;const v=Number(raw);return Number.isFinite(v)?Math.abs(v):null;},this._name);}
   isIn(values){const set=new Set(values);return new Expr((r,i)=>set.has(this._fn(r,i)),this._name);}
   between(low,high){return this.ge(low).and(this.le(high));}
@@ -116,6 +117,10 @@ export class LazyFrame {
   unique(subset=null){return this._add({type:'unique',subset});}
   join(other,{on,leftOn=on,rightOn=on,how='inner',suffixes=['_x','_y']}={}){return this._add({type:'join',other,on,leftOn,rightOn,how,suffixes});}
   reverse(){return this._add({type:'reverse'});}
+  rename(mapping){return this._add({type:'rename',mapping});}
+  withRowCount(name='row_nr'){return this._add({type:'withRowCount',name});}
+  melt({idVars=[],valueVars=null,variableName='variable',valueName='value'}={}){return this._add({type:'melt',idVars,valueVars,variableName,valueName});}
+  unpivot(opts={}){return this.melt(opts);}
   groupBy(...by){return new LazyGroupBy(this,by.flat());}
   collect(){
     let df=this._source instanceof DataFrame?this._source:new DataFrame(this._source);
@@ -134,6 +139,9 @@ export class LazyFrame {
       else if(op.type==='unique')df=df.dropDuplicates(op.subset??df.columns);
       else if(op.type==='join')df=df.join(op.other instanceof DataFrame?op.other:new DataFrame(op.other),op);
       else if(op.type==='reverse')df=df._takeIds(Array.from({length:df.length},(_,i)=>df.length-1-i));
+      else if(op.type==='rename'){const data={};for(const c of df.columns){const nn=op.mapping[c]??c;data[nn]=df.get(c).toArray();}df=new DataFrame(data,{index:df.index});}
+      else if(op.type==='withRowCount'){const data=Object.fromEntries(df.columns.map(c=>[c,df.get(c).toArray()]));data[op.name]=Array.from({length:df.length},(_,i)=>i);df=new DataFrame(data,{index:df.index});}
+      else if(op.type==='melt'){const idVars=op.idVars??[];const valueVars=op.valueVars??df.columns.filter(c=>!idVars.includes(c));const rows=[];for(let i=0;i<df.length;i++){const base={};for(const id of idVars)base[id]=df.get(id).at(i);for(const vv of valueVars){rows.push({...base,[op.variableName]:vv,[op.valueName]:df.get(vv).at(i)});}}df=new DataFrame(rows);}
       else if(op.type==='groupAgg')df=df.groupBy(op.by).agg(op.spec);
     }
     return df;
