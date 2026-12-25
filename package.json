@@ -1,6 +1,6 @@
 {
   "name": "pymath",
-  "version": "1.16.0",
+  "version": "1.17.0",
   "private": false,
   "type": "module",
   "description": "A cross-platform JavaScript numerical toolkit with browser and Node.js worker support and an optional Rust/WebAssembly backend.",
@@ -21,6 +21,7 @@
     "./webgpu": "./src/science/webgpu.js",
     "./accel": "./src/science/accel/index.js",
     "./wasm": "./src/wasm/backend.js",
+    "./numeric-tricks": "./src/science/numeric_tricks.js",
     "./out-of-core": "./src/science/out_of_core.js",
     "./advanced": "./src/science/advanced.js",
     "./arrow": "./src/science/arrow.js",

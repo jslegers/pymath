@@ -107,3 +107,13 @@ export {
   clearWebGPUCache,
 } from "./science/accel/index.js";
 export * as wasm from "./wasm/backend.js";
+
+export {
+  popcount, clz, ctz, nextPow2, isPow2,
+  clamp, signum, fastRange32, fastRange,
+  fastInvSqrt, fastSqrt, approxExp, approxLog, approxSigmoid,
+  splitmix64, xorshift32, pcg32, float01, normal01,
+  fxhash32, fxhashStr, wyhash32,
+  RingBuffer, toSoA, fromSoA, createArrayPool,
+  numericTricks,
+} from "./science/numeric_tricks.js";
