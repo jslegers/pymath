@@ -39,6 +39,27 @@ export class Expr {
   replace(pattern,replacement){return new Expr((r,i)=>String(this._fn(r,i)??'').replace(pattern,replacement),this._name);}
   length(){return new Expr((r,i)=>String(this._fn(r,i)??'').length,this._name);}
   isNan(){return new Expr((r,i)=>Number.isNaN(Number(this._fn(r,i))),this._name);}
+  /** Rolling mean over the last `window` rows (inclusive). Requires collect-time row list. */
+  rollingMean(window=3){
+    const w=Math.max(1,window|0);
+    const self=this;
+    return new Expr((r,i,rows)=>{
+      // When evaluated via evaluateExpr, rows is available as third arg in some paths;
+      // fall back to single-value if not provided.
+      if(!Array.isArray(rows)) return Number(self._fn(r,i));
+      const lo=Math.max(0,i-w+1);
+      let s=0,c=0;
+      for(let j=lo;j<=i;j++){const v=Number(self._fn(rows[j],j)); if(Number.isFinite(v)){s+=v;c++;}}
+      return c?s/c:NaN;
+    }, this._name);
+  }
+  lag(n=1){
+    const self=this; const k=Math.max(0,n|0);
+    return new Expr((r,i,rows)=>{
+      if(!Array.isArray(rows)||i<k) return null;
+      return self._fn(rows[i-k], i-k);
+    }, this._name);
+  }
   sum(){return aggregate(this,'sum');} mean(){return aggregate(this,'mean');}
   min(){return aggregate(this,'min');} max(){return aggregate(this,'max');} count(){return aggregate(this,'count');}
 }
@@ -49,7 +70,7 @@ export const col=name=>new Expr(r=>r[name],name);
 export const lit=value=>new Expr(()=>value);
 export const when=condition=>({then:value=>({otherwise:other=>new Expr((r,i)=>asExpr(condition)._fn(r,i)?asExpr(value)._fn(r,i):asExpr(other)._fn(r,i))})});
 function records(df){return df.toRecords();}
-function evaluateExpr(expr, rows, name){return rows.map((r,i)=>expr._fn(r,i));}
+function evaluateExpr(expr, rows, name){return rows.map((r,i)=>expr._fn(r,i,rows));}
 export class LazyFrame {
   constructor(source, ops=[]){this._source=source;this._ops=ops;}
   _add(op){return new LazyFrame(this._source,[...this._ops,op]);}

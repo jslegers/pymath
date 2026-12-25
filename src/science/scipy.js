@@ -352,6 +352,50 @@ export const stats = Object.freeze({
       return x[lo] * (hi - pos) + x[hi] * (pos - lo);
     };
     return q(0.75) - q(0.25);
+  },
+  /**
+   * Percentile bootstrap for a scalar statistic.
+   * @param {number[]} data
+   * @param {(sample:number[])=>number} statistic
+   * @param {{n_resamples?:number, random_state?:number, confidence_level?:number}} [opts]
+   */
+  bootstrap(data, statistic, { n_resamples = 999, random_state = 42, confidence_level = 0.95 } = {}) {
+    const a = finite(data);
+    const n = a.length;
+    if (!n) throw new RangeError('bootstrap requires nonempty data');
+    // simple LCG
+    let seed = (random_state >>> 0) || 1;
+    const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 0x100000000; };
+    const samples = new Float64Array(n_resamples);
+    const buf = new Float64Array(n);
+    for (let b = 0; b < n_resamples; b++) {
+      for (let i = 0; i < n; i++) buf[i] = a[(rand() * n) | 0];
+      samples[b] = statistic(Array.from(buf));
+    }
+    samples.sort();
+    const alpha = (1 - confidence_level) / 2;
+    const lo = samples[Math.max(0, Math.floor(alpha * n_resamples))];
+    const hi = samples[Math.min(n_resamples - 1, Math.floor((1 - alpha) * n_resamples))];
+    const observed = statistic(a);
+    return { confidence_interval: [lo, hi], standard_error: std(Array.from(samples)), observed };
+  },
+  /** Exponential weighted moving average (adjust=true style). */
+  ewma(data, { alpha = 0.3, adjust = true } = {}) {
+    const a = toNumArr(data);
+    if (!a.length) return [];
+    const out = new Float64Array(a.length);
+    if (adjust) {
+      let num = 0, den = 0, w = 1;
+      for (let i = 0; i < a.length; i++) {
+        num = a[i] + (1 - alpha) * num;
+        den = 1 + (1 - alpha) * den;
+        out[i] = num / den;
+      }
+    } else {
+      out[0] = a[0];
+      for (let i = 1; i < a.length; i++) out[i] = alpha * a[i] + (1 - alpha) * out[i - 1];
+    }
+    return Array.from(out);
   }
 });
 
@@ -704,6 +748,49 @@ export const signal = Object.freeze({
     const x = Array.from({ length: n }, (_, i) => i);
     const { slope, intercept } = stats.linregress(x, y);
     return y.map((v, i) => v - (slope * i + intercept));
+  },
+  /** Uniform moving-average smooth (boxcar). */
+  smooth(data, window = 5) {
+    const y = toNumArr(data);
+    const n = y.length;
+    const w = Math.max(1, window | 0);
+    const out = new Float64Array(n);
+    let acc = 0;
+    for (let i = 0; i < n; i++) {
+      acc += y[i];
+      if (i >= w) acc -= y[i - w];
+      const len = i < w ? i + 1 : w;
+      out[i] = acc / len;
+    }
+    return Array.from(out);
+  },
+  /** Separable 1-D Gaussian filter (sigma in samples). */
+  gaussian_filter1d(data, sigma = 1, { truncate = 4 } = {}) {
+    const y = toNumArr(data);
+    const n = y.length;
+    const radius = Math.max(1, Math.ceil(truncate * sigma));
+    const kernel = new Float64Array(2 * radius + 1);
+    let sumK = 0;
+    for (let i = -radius; i <= radius; i++) {
+      const v = Math.exp(-(i * i) / (2 * sigma * sigma));
+      kernel[i + radius] = v;
+      sumK += v;
+    }
+    for (let i = 0; i < kernel.length; i++) kernel[i] /= sumK;
+    const out = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      let s = 0;
+      for (let k = -radius; k <= radius; k++) {
+        let j = i + k;
+        if (j < 0) j = -j;
+        if (j >= n) j = 2 * n - 2 - j;
+        if (j < 0) j = 0;
+        if (j >= n) j = n - 1;
+        s += y[j] * kernel[k + radius];
+      }
+      out[i] = s;
+    }
+    return Array.from(out);
   }
 });
 

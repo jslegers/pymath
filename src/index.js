@@ -16,7 +16,8 @@ export { Complex } from "./science/complex.js";
 export { integrate, trapezoid } from "./science/integration.js";
 export { linear, linearTable, cubicHermite } from "./science/interpolation.js";
 export * as statistics from "./science/statistics.js";
-export { fft, ifft, rfft, irfft, fftfreq, fft2 } from "./science/fft.js";
+export { fft, ifft, rfft, irfft, fftfreq, fft2, periodogram } from "./science/fft.js";
+
 export { MaskedArray, maskedArray, take, put, linalg } from './science/advanced.js';
 export { memoryPool, registerWasmKernels, runKernel, parallelMap, distributedMap, distributedGroupBy, blockedGemm, LazyArray } from './science/performance.js';
 export { selectBackend, chooseExecutionBackend } from "./runtime/adaptive.js";
@@ -57,7 +58,8 @@ export { SharedStorage, createSharedColumnView, normalizeDtype, promoteDtypes, D
 export { apiParity, io, seriesToNDArray, dataframeToNDArray, ndarrayToDataFrame } from "./compat.js";
 export { sharedStorageToNDArray, dataFrameFromSharedColumns, summarizeSharedColumn, dataFrameToSharedColumns } from "./science/table_ops.js";
 export * as files from "./io/files.js";
-export { sort, argsort, unique, squeeze, expandDims, flatten, ravel, repeat, tile, flip, roll, nonzero, countNonzero, cumprod, median, isclose, allclose, arrayEqual, outer, inner, cross, nanquantile, nanmedian, meshgrid, histogram, bincount, gradient } from "./science/ndarray.js";
+export { sort, argsort, unique, convolve, moving_average, squeeze, expandDims, flatten, ravel, repeat, tile, flip, roll, nonzero, countNonzero, cumprod, median, isclose, allclose, arrayEqual, outer, inner, cross, nanquantile, nanmedian, meshgrid, histogram, bincount, gradient } from "./science/ndarray.js";
+
 
 export { webgpuMatmul, webgpuGemm, webgpuFFT, webgpuFFTOptimized, createGPUResidentBuffer, createWebGPUDevice } from './science/webgpu.js';
 export { readCSVChunks, writeCSVChunks } from './science/out_of_core.js';

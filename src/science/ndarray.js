@@ -258,14 +258,91 @@ export function argsort(x) {
 
 /**
  * Public NumPy API: unique.
+ * Bare call returns sorted unique values (backward compatible).
+ * With any of return_counts / return_index / return_inverse, returns
+ * `{ values, counts?, indices?, inverse? }` (intentional break when options used).
  * @public
  */
-export function unique(x) {
+export function unique(x, { return_counts = false, return_index = false, return_inverse = false } = {}) {
   const a = asarray(x);
-  const seen = new Set();
-  for (let i = 0; i < a.size; i++) seen.add(a._valueAtFlat(i));
-  const sorted = Array.from(seen).sort((u, v) => u - v);
-  return asarray(sorted, a.dtype);
+  const n = a.size;
+  const order = Array.from({ length: n }, (_, i) => i);
+  order.sort((i, j) => {
+    const u = a._valueAtFlat(i), v = a._valueAtFlat(j);
+    return u < v ? -1 : u > v ? 1 : i - j;
+  });
+  const values = [];
+  const counts = return_counts ? [] : null;
+  const indices = return_index ? [] : null;
+  const inverse = return_inverse ? new Int32Array(n) : null;
+  let k = -1;
+  for (let t = 0; t < n; t++) {
+    const i = order[t];
+    const v = a._valueAtFlat(i);
+    if (k < 0 || values[k] !== v) {
+      values.push(v);
+      k++;
+      if (counts) counts.push(1);
+      if (indices) indices.push(i);
+    } else if (counts) {
+      counts[k]++;
+    }
+    if (inverse) inverse[i] = k;
+  }
+  const uniq = asarray(values, a.dtype);
+  if (!return_counts && !return_index && !return_inverse) return uniq;
+  const out = { values: uniq };
+  if (return_counts) out.counts = asarray(counts, 'int32');
+  if (return_index) out.indices = asarray(indices, 'int32');
+  if (return_inverse) out.inverse = asarray(Array.from(inverse), 'int32');
+  return out;
+}
+
+/** 1-D discrete linear convolution (NumPy-compatible modes: full|same|valid). */
+export function convolve(a, v, mode = 'full') {
+  const x = asarray(a).toArray().flat(Infinity).map(Number);
+  const h = asarray(v).toArray().flat(Infinity).map(Number);
+  const n = x.length, m = h.length;
+  const full = new Float64Array(n + m - 1);
+  for (let i = 0; i < n; i++) {
+    const xi = x[i];
+    for (let j = 0; j < m; j++) full[i + j] += xi * h[j];
+  }
+  if (mode === 'full') return asarray(Array.from(full));
+  if (mode === 'same') {
+    const start = Math.floor((m - 1) / 2);
+    return asarray(Array.from(full.subarray(start, start + n)));
+  }
+  if (mode === 'valid') {
+    const start = m - 1;
+    const len = Math.max(n - m + 1, 0);
+    return asarray(Array.from(full.subarray(start, start + len)));
+  }
+  throw new RangeError(`convolve mode must be full|same|valid, got ${mode}`);
+}
+
+/** Moving average (box filter) over a 1-D sequence. */
+export function moving_average(x, window = 3, { center = true } = {}) {
+  if (!Number.isInteger(window) || window < 1) throw new RangeError('window must be a positive integer');
+  const a = asarray(x);
+  const flat = a.toArray().flat(Infinity).map(Number);
+  const n = flat.length;
+  const out = new Float64Array(n);
+  const half = Math.floor(window / 2);
+  for (let i = 0; i < n; i++) {
+    let lo, hi;
+    if (center) {
+      lo = Math.max(0, i - half);
+      hi = Math.min(n, i + (window % 2 === 0 ? half : half + 1));
+    } else {
+      lo = Math.max(0, i - window + 1);
+      hi = i + 1;
+    }
+    let s = 0;
+    for (let j = lo; j < hi; j++) s += flat[j];
+    out[i] = s / Math.max(1, hi - lo);
+  }
+  return asarray(Array.from(out), a.dtype);
 }
 
 /**
@@ -277,6 +354,7 @@ export function squeeze(x) {
   const newShape = a.shape.filter((d) => d !== 1);
   return a.reshape(newShape.length ? newShape : [1]);
 }
+
 
 /**
  * Public NumPy API: expandDims.
@@ -488,5 +566,5 @@ export function histogram(x,{bins=10,range=null,density=false}={}){const a=Array
 export function bincount(x,{weights=null,minlength=0}={}){const ids=Array.from(asarray(x));if(ids.some(v=>!Number.isInteger(v)||v<0))throw new RangeError('bincount inputs must be non-negative integers');const n=Math.max(minlength,ids.length?Math.max(...ids)+1:0),out=new Float64Array(n);ids.forEach((v,i)=>out[v]+=weights?Number(weights[i]):1);return asarray(out);}
 export function gradient(x,spacing=1){const a=asarray(x);if(a.ndim!==1)throw new RangeError('gradient currently supports 1-D arrays');if(a.size<2)return asarray(Array(a.size).fill(NaN));const h=typeof spacing==='number'?null:Array.from(spacing),out=new Float64Array(a.size);for(let i=0;i<a.size;i++){if(i===0)out[i]=(a.get(1)-a.get(0))/((h?h[1]-h[0]:spacing));else if(i===a.size-1)out[i]=(a.get(i)-a.get(i-1))/(h?h[i]-h[i-1]:spacing);else out[i]=(a.get(i+1)-a.get(i-1))/(h?h[i+1]-h[i-1]:2*spacing);}return asarray(out);}
 
-export const numpy=Object.freeze({NDArray,array,asarray,zeros,ones,full,arange,linspace,eye,add,subtract,multiply,divide,power,maximum,minimum,exp,log,sqrt,sin,cos,tan,abs,floor,ceil,round,negative,sum,mean,std,var:var_,min,max,dot,matmul,einsum,prod,cumsum,diff,clip,where,zerosLike,onesLike,isfinite,isnan,all,any,argmax,argmin,quantile,percentile,concatenate,stack,vstack,hstack,diag,trace,random,default_rng,encodeNPY,decodeNPY,sort,argsort,unique,squeeze,expandDims,flatten,ravel,repeat,tile,flip,roll,nonzero,countNonzero,cumprod,median,isclose,allclose,arrayEqual,outer,inner,cross,nansum,nanmean,nanmin,nanmax,nanstd,nanquantile,nanmedian,meshgrid,histogram,bincount,gradient});
+export const numpy=Object.freeze({NDArray,array,asarray,zeros,ones,full,arange,linspace,eye,add,subtract,multiply,divide,power,maximum,minimum,exp,log,sqrt,sin,cos,tan,abs,floor,ceil,round,negative,sum,mean,std,var:var_,min,max,dot,matmul,einsum,prod,cumsum,diff,clip,where,zerosLike,onesLike,isfinite,isnan,all,any,argmax,argmin,quantile,percentile,concatenate,stack,vstack,hstack,diag,trace,random,default_rng,encodeNPY,decodeNPY,sort,argsort,unique,convolve,moving_average,squeeze,expandDims,flatten,ravel,repeat,tile,flip,roll,nonzero,countNonzero,cumprod,median,isclose,allclose,arrayEqual,outer,inner,cross,nansum,nanmean,nanmin,nanmax,nanstd,nanquantile,nanmedian,meshgrid,histogram,bincount,gradient});
 export default numpy;
