@@ -1,6 +1,6 @@
 {
   "name": "pymath",
-  "version": "1.18.0",
+  "version": "1.19.0",
   "private": false,
   "type": "module",
   "description": "A cross-platform JavaScript numerical toolkit with browser and Node.js worker support and an optional Rust/WebAssembly backend.",
@@ -28,6 +28,10 @@
     "./zarr": "./src/science/zarr.js",
     "./dask": "./src/science/dask.js",
     "./sympy": "./src/science/sympy.js",
+    "./jit": "./src/science/jit.js",
+    "./cuda": "./src/science/cuda.js",
+    "./zarr-codecs": "./src/science/zarr_codecs.js",
+    "./dask-distributed": "./src/science/dask_distributed.js",
     "./out-of-core": "./src/science/out_of_core.js",
     "./advanced": "./src/science/advanced.js",
     "./arrow": "./src/science/arrow.js",

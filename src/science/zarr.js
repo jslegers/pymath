@@ -53,7 +53,7 @@ export class ZarrArray {
    * @param {string} [meta.path]
    * @param {number} [meta.fill_value]
    */
-  constructor({ shape, chunks, dtype = 'float64', store = null, path = 'arr', fill_value = 0 } = {}) {
+  constructor({ shape, chunks, dtype = 'float64', store = null, path = 'arr', fill_value = 0, compressor = 'bytes', filters = [] } = {}) {
     if (!shape?.length) throw new RangeError('shape required');
     this.shape = shape.map(Number);
     this.chunks = (chunks ?? this.shape).map(Number);
@@ -62,6 +62,8 @@ export class ZarrArray {
     this.store = store ?? new MemoryStore();
     this.path = path;
     this.fill_value = fill_value;
+    this.compressor = compressor;
+    this.filters = filters;
     this.attrs = {};
     // write zarray metadata
     this.store.set(`${path}/.zarray`, JSON.stringify({
@@ -71,6 +73,8 @@ export class ZarrArray {
       fill_value: this.fill_value,
       order: 'C',
       zarr_format: 2,
+      compressor: this.compressor,
+      filters: this.filters,
     }));
   }
 
@@ -101,6 +105,27 @@ export class ZarrArray {
     const buf = data instanceof Float64Array ? data : Float64Array.from(data);
     if (buf.length !== size) throw new RangeError(`chunk size ${buf.length} != ${size}`);
     this.store.set(this._chunkKey(cidx), buf);
+  }
+
+  async setChunkEncoded(cidx, data) {
+    const { encodePipeline } = await import('./zarr_codecs.js');
+    const size = product(this._chunkShape(cidx));
+    const buf = data instanceof Float64Array ? data : Float64Array.from(data);
+    if (buf.length !== size) throw new RangeError(`chunk size ${buf.length} != ${size}`);
+    const encoded = await encodePipeline(buf, { filters: this.filters, compressor: this.compressor });
+    this.store.set(this._chunkKey(cidx), encoded);
+  }
+
+  async getChunkDecoded(cidx) {
+    const { decodePipeline } = await import('./zarr_codecs.js');
+    const key = this._chunkKey(cidx);
+    if (!this.store.has(key)) {
+      const size = product(this._chunkShape(cidx));
+      return new Float64Array(size).fill(this.fill_value);
+    }
+    const raw = this.store.get(key);
+    if (raw instanceof Float64Array) return raw;
+    return decodePipeline(raw, { filters: this.filters, compressor: this.compressor });
   }
 
   /** Read a single scalar by multi-index. */

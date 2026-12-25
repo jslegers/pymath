@@ -272,3 +272,220 @@ export const sympy = Object.freeze({
 });
 
 export default sympy;
+
+// ---------------------------------------------------------------------------
+// Extended CAS: diff, integrate (poly), solve (linear), Poly helpers
+// ---------------------------------------------------------------------------
+
+/** Differentiate expr w.r.t. symbol name. */
+export function diff(expr, symName) {
+  const e = asExpr(expr);
+  return diffExpr(e, typeof symName === 'string' ? symName : symName?.args?.[0]?.name ?? String(symName));
+}
+
+function diffExpr(e, sym) {
+  if (!(e instanceof Expr)) return Expr.num(0);
+  switch (e.op) {
+    case 'sym':
+      return Expr.num(e.args[0].name === sym ? 1 : 0);
+    case 'rat':
+      return Expr.num(0);
+    case 'neg':
+      return diffExpr(e.args[0], sym).neg();
+    case 'add':
+      return diffExpr(e.args[0], sym).add(diffExpr(e.args[1], sym));
+    case 'mul': {
+      // product rule
+      const a = e.args[0], b = e.args[1];
+      return diffExpr(a, sym).mul(b).add(a.mul(diffExpr(b, sym)));
+    }
+    case 'pow': {
+      const base = e.args[0];
+      const exp = e.args[1];
+      // d/dx base^n = n * base^(n-1) * base' when n constant integer
+      const expVal = evalExpr(exp, {}, true);
+      if (expVal instanceof Rational && expVal.d === 1) {
+        const n = expVal.n;
+        if (n === 0) return Expr.num(0);
+        return Expr.num(n).mul(base.pow(n - 1)).mul(diffExpr(base, sym));
+      }
+      // limited: treat exp as constant if no sym
+      if (!freeSymbols(exp).has(sym)) {
+        // a^u where u const — a' * u * a^(u-1)  (numeric u)
+        const u = evalExpr(exp, {}, false);
+        return diffExpr(base, sym).mul(Expr.num(u)).mul(base.pow(u - 1));
+      }
+      throw new Error('diff: non-integer / symbolic exponents not fully supported');
+    }
+    default:
+      return Expr.num(0);
+  }
+}
+
+function freeSymbols(e, set = new Set()) {
+  if (!(e instanceof Expr)) return set;
+  if (e.op === 'sym') set.add(e.args[0].name);
+  else e.args.forEach((a) => freeSymbols(a, set));
+  return set;
+}
+
+/** Integrate polynomial expressions in one symbol (definite optional). */
+export function integrate(expr, symName, lo = null, hi = null) {
+  const sym = typeof symName === 'string' ? symName : symName?.args?.[0]?.name ?? String(symName);
+  const anti = integrateExpr(asExpr(expr), sym);
+  if (lo == null || hi == null) return anti;
+  const Fhi = asExpr(anti).evalf({ [sym]: hi });
+  const Flo = asExpr(anti).evalf({ [sym]: lo });
+  return Fhi - Flo;
+}
+
+function integrateExpr(e, sym) {
+  // Convert to poly coeffs if possible
+  try {
+    const poly = asPoly(e, sym);
+    // integrate sum c_k x^k -> c_k/(k+1) x^(k+1)
+    let acc = Expr.num(0);
+    for (const [k, c] of poly) {
+      const ck = Expr.num(c);
+      const term = ck.div(Expr.num(k + 1)).mul(Expr.sym(sym).pow(k + 1));
+      acc = acc.add(term);
+    }
+    return acc;
+  } catch {
+    throw new Error('integrate: only polynomials in one symbol are supported');
+  }
+}
+
+/** Represent expr as Map degree -> coefficient number for symbol. */
+function asPoly(e, sym) {
+  const expanded = asExpr(e).expand();
+  const coeffs = new Map(); // degree -> number
+  function addTerm(degree, coef) {
+    coeffs.set(degree, (coeffs.get(degree) || 0) + coef);
+  }
+  function walk(node, coefMul = 1, degAdd = 0) {
+    if (!(node instanceof Expr)) {
+      addTerm(degAdd, coefMul * Number(node));
+      return;
+    }
+    switch (node.op) {
+      case 'rat':
+        addTerm(degAdd, coefMul * node.args[0].evalf());
+        return;
+      case 'sym':
+        if (node.args[0].name === sym) addTerm(degAdd + 1, coefMul);
+        else throw new Error('poly: unexpected symbol ' + node.args[0].name);
+        return;
+      case 'neg':
+        walk(node.args[0], -coefMul, degAdd);
+        return;
+      case 'add':
+        walk(node.args[0], coefMul, degAdd);
+        walk(node.args[1], coefMul, degAdd);
+        return;
+      case 'mul': {
+        // distribute only simple cases
+        const a = node.args[0], b = node.args[1];
+        if (a.op === 'rat' || a.op === 'num') {
+          walk(b, coefMul * evalExpr(a, {}, false), degAdd);
+        } else if (b.op === 'rat') {
+          walk(a, coefMul * evalExpr(b, {}, false), degAdd);
+        } else if (a.op === 'sym' && a.args[0].name === sym) {
+          walk(b, coefMul, degAdd + 1);
+        } else if (b.op === 'sym' && b.args[0].name === sym) {
+          walk(a, coefMul, degAdd + 1);
+        } else if (a.op === 'pow' && a.args[0].op === 'sym' && a.args[0].args[0].name === sym) {
+          const d = evalExpr(a.args[1], {}, false);
+          walk(b, coefMul, degAdd + d);
+        } else if (b.op === 'pow' && b.args[0].op === 'sym' && b.args[0].args[0].name === sym) {
+          const d = evalExpr(b.args[1], {}, false);
+          walk(a, coefMul, degAdd + d);
+        } else {
+          throw new Error('poly: complex product');
+        }
+        return;
+      }
+      case 'pow': {
+        if (node.args[0].op === 'sym' && node.args[0].args[0].name === sym) {
+          const d = evalExpr(node.args[1], {}, false);
+          if (!Number.isInteger(d) || d < 0) throw new Error('poly: bad degree');
+          addTerm(degAdd + d, coefMul);
+          return;
+        }
+        throw new Error('poly: power of non-symbol');
+      }
+      default:
+        throw new Error('poly: unsupported');
+    }
+  }
+  walk(expanded);
+  return coeffs;
+}
+
+/**
+ * Solve a linear equation expr = 0 for sym, or system of linear eqs.
+ * solve(expr, x) or solve([eq1, eq2], [x, y])
+ */
+export function solve(eqs, syms) {
+  if (!Array.isArray(eqs)) {
+    const sym = typeof syms === 'string' ? syms : syms?.args?.[0]?.name ?? String(syms);
+    // expr = 0 linear in sym: a*x + b = 0 -> x = -b/a
+    const poly = asPoly(asExpr(eqs), sym);
+    const a = poly.get(1) || 0;
+    const b = poly.get(0) || 0;
+    if (Math.abs(a) < 1e-15) throw new Error('solve: not linear or no solution');
+    for (const [d] of poly) if (d > 1) throw new Error('solve: higher degree');
+    return -b / a;
+  }
+  // 2x2 linear system via substitution / matrix
+  const vars = syms.map((s) => (typeof s === 'string' ? s : s.args?.[0]?.name ?? String(s)));
+  if (vars.length !== eqs.length) throw new RangeError('system size mismatch');
+  if (vars.length === 1) return [solve(eqs[0], vars[0])];
+  if (vars.length === 2) {
+    // a1 x + b1 y + c1 = 0, a2 x + b2 y + c2 = 0
+    const coeffs = eqs.map((eq) => {
+      const e = asExpr(eq).expand();
+      return extractLinear2(e, vars[0], vars[1]);
+    });
+    const [[a1, b1, c1], [a2, b2, c2]] = coeffs;
+    const det = a1 * b2 - a2 * b1;
+    if (Math.abs(det) < 1e-15) throw new Error('solve: singular system');
+    const x = (b1 * c2 - b2 * c1) / det;
+    const y = (a2 * c1 - a1 * c2) / det;
+    return [x, y];
+  }
+  throw new Error('solve: only 1–2 variable linear systems supported');
+}
+
+function extractLinear2(e, x, y) {
+  // Return [a,b,c] for a x + b y + c via evaluation
+  const f = (xv, yv) => Number(asExpr(e).evalf({ [x]: xv, [y]: yv }));
+  const c = f(0, 0);
+  const a = f(1, 0) - c;
+  const b = f(0, 1) - c;
+  return [a, b, c];
+}
+
+export function Poly(expr, symName) {
+  const sym = typeof symName === 'string' ? symName : symName?.args?.[0]?.name;
+  const coeffs = asPoly(asExpr(expr), sym);
+  const maxDeg = Math.max(0, ...coeffs.keys());
+  const list = [];
+  for (let d = maxDeg; d >= 0; d--) list.push(coeffs.get(d) || 0);
+  return Object.freeze({
+    degree: maxDeg,
+    coeffs: list, // highest degree first
+    asMap: coeffs,
+    eval: (x) => list.reduce((s, c) => s * x + c, 0),
+  });
+}
+
+// sympy was Object.freeze'd above — re-export extended API via sympyEx
+export const sympyEx = Object.freeze({
+  ...sympy,
+  diff,
+  integrate,
+  solve,
+  Poly,
+  freeSymbols: (e) => [...freeSymbols(asExpr(e))],
+});
