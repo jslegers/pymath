@@ -116,3 +116,9 @@ export {
   RingBuffer, toSoA, fromSoA, createArrayPool,
   numericTricks,
 } from "./science/numeric_tricks.js";
+
+export { DeviceArray, device_put, device_get, devices, grad, vmap, jax, cupy, asarray_device, zeros_device, ones_device, deviceMatmul } from "./science/device_array.js";
+export { DataArray, xarray } from "./science/xarray.js";
+export { ZarrArray, MemoryStore, zarr, create as zarrCreate, open_array as zarrOpen } from "./science/zarr.js";
+export { dask, delayed, from_array as daskFromArray } from "./science/dask.js";
+export { sympy, Rational, Expr, symbols, simplify, verifyFloat } from "./science/sympy.js";
